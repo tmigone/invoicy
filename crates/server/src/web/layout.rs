@@ -61,7 +61,7 @@ p.error, p.notice, p.warn { padding: 10px 14px; border-radius: 6px; background: 
 p.notice { color: var(--ok); }
 .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.8rem;
   border: 1px solid currentColor; white-space: nowrap; }
-pre, code, textarea { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.85rem; }
+pre, code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.85rem; }
 pre { background: var(--code); padding: 12px; border-radius: 6px; overflow-x: auto; }
 form.stack { display: grid; gap: 12px; max-width: 640px; }
 form.inline { display: inline; }
@@ -72,7 +72,8 @@ input, select, textarea {
   background: var(--surface); color: var(--text); width: 100%;
 }
 input[type=checkbox] { width: auto; }
-textarea { min-height: 420px; line-height: 1.45; }
+textarea { min-height: 420px; line-height: 1.45;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.85rem; }
 button, .button {
   font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--accent);
   background: var(--accent); color: var(--accent-text); cursor: pointer; text-decoration: none;
@@ -82,7 +83,8 @@ button.secondary, .button.secondary { background: transparent; color: var(--acce
 button.danger { background: transparent; color: var(--error); border-color: var(--error); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-bottom: 16px; }
-.filters label { min-width: 160px; }
+.filters label { flex: 1 1 140px; max-width: 220px; }
+td.nowrap { white-space: nowrap; }
 dl.fields { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
 dl.fields dt { color: var(--muted); }
 dl.fields dd { margin: 0; overflow-wrap: anywhere; }

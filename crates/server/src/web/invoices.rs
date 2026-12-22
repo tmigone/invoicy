@@ -108,7 +108,7 @@ fn table(invoices: &[Invoice]) -> Html {
             tbody {
                 @for inv in invoices {
                     tr {
-                        td { a href={ "/invoices/" (inv.id) } { (inv.number.as_deref().unwrap_or("—")) } }
+                        td.nowrap { a href={ "/invoices/" (inv.id) } { (inv.number.as_deref().unwrap_or("—")) } }
                         td { (inv.profile) }
                         td { (inv.issue_date.as_deref().unwrap_or("")) }
                         td { (inv.client.as_deref().unwrap_or("")) }
