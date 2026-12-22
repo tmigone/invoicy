@@ -1624,6 +1624,7 @@ dependencies = [
  "invoicy",
  "maud",
  "rand 0.9.4",
+ "renderer",
  "rusqlite",
  "schema",
  "serde",

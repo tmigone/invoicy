@@ -58,6 +58,16 @@ const MIGRATIONS: &[&str] = &[
     -- A profile never issues the same number twice.
     CREATE UNIQUE INDEX invoices_number ON invoices (profile_id, number)
         WHERE status = 'issued';",
+    // 4: drafts.
+    "CREATE TABLE drafts (
+        id INTEGER PRIMARY KEY,
+        profile_id INTEGER NOT NULL REFERENCES profiles (id),
+        name TEXT NOT NULL,
+        toml TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (profile_id, name)
+    );",
 ];
 
 /// A shared connection. Every query is short, and there is one user: a single

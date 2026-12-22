@@ -10,6 +10,7 @@ license = "MIT"
 invoicy = { path = "../invoicy" }
 afip = { path = "../afip" }
 schema = { path = "../schema" }
+renderer = { path = "../renderer" }
 
 # Web
 axum = { version = "0.8", features = ["form", "query", "multipart"] }

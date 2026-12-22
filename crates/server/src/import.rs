@@ -114,6 +114,48 @@ pub fn run(
     Ok(())
 }
 
+/// Add CLI drafts to profile `slug`, each named after its file (`acme.toml`
+/// → `acme`). What the profile decides or provides is dropped: `home`,
+/// `output` and, for a generic profile, `[company]`.
+pub fn drafts(conn: &Connection, slug: &str, files: &[PathBuf]) -> Result<()> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    let profile = profiles::get(conn, slug)?
+        .ok_or_else(|| anyhow!("no profile named {slug}: import its home or history first"))?;
+    for file in files {
+        let raw =
+            std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
+        let mut value: toml::Value =
+            toml::from_str(&raw).with_context(|| format!("{} isn't TOML", file.display()))?;
+        if let Some(root) = value.as_table_mut() {
+            root.remove("home");
+            root.remove("output");
+            if profile.format == Format::Generic {
+                root.remove("company");
+            }
+        }
+        let name = file
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_lowercase()
+            .replace([' ', '.'], "-");
+        crate::drafts::save(conn, &profile, &name, &toml::to_string_pretty(&value)?)
+            .with_context(|| format!("importing {}", file.display()))?;
+        activity::log(
+            conn,
+            &Actor::Import,
+            "import draft",
+            Some(slug),
+            true,
+            &name,
+        );
+        println!("Draft {name} saved to {slug}.");
+    }
+    Ok(())
+}
+
 /// Copy a CLI home into a new `afip_c` profile: `emisor.toml`, the key,
 /// certificate and CSR, and the WSAA ticket cache.
 fn import_home(conn: &Connection, data_dir: &Path, slug: &str, home: &Path) -> Result<Profile> {
@@ -271,6 +313,30 @@ mod tests {
         // Again: nothing new.
         run(&conn, &data, "acme", None, Some(&history)).unwrap();
         assert_eq!(invoices::list(&conn, &Default::default()).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn drafts_drop_what_the_profile_provides() {
+        let db = Db::memory();
+        let conn = db.conn();
+        let data = scratch("drafts-data");
+        let history = scratch("drafts-history");
+        std::fs::write(history.join("invoice-1.toml"), generic_record("1", "Acme")).unwrap();
+        run(&conn, &data, "acme", None, Some(&history)).unwrap();
+
+        let file = history.join("Acme Monthly.toml");
+        std::fs::write(
+            &file,
+            format!("home = \"~/x\"\n{}", generic_record("2", "Acme")),
+        )
+        .unwrap();
+        drafts(&conn, "acme", &[file]).unwrap();
+        let draft = crate::drafts::get(&conn, "acme", "acme-monthly")
+            .unwrap()
+            .unwrap();
+        assert!(!draft.toml.contains("home") && !draft.toml.contains("[company]"));
+
+        assert!(drafts(&conn, "nobody", &[history.join("invoice-1.toml")]).is_err());
     }
 
     #[test]

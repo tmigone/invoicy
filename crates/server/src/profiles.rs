@@ -45,7 +45,7 @@ pub struct Profile {
     pub slug: String,
     pub format: Format,
     /// `generic` only: the issuer, as JSON.
-    company: String,
+    pub(crate) company: String,
 }
 
 impl Profile {

@@ -6,8 +6,10 @@ mod app;
 mod auth;
 mod config;
 mod db;
+mod drafts;
 mod import;
 mod invoices;
+mod issue;
 mod profiles;
 mod web;
 
@@ -30,7 +32,7 @@ struct Cli {
 enum Command {
     /// Serve the dashboard and the API (the default).
     Serve,
-    /// Import a CLI home and/or output directory into a profile.
+    /// Import a CLI home, output directory and drafts into a profile.
     ///
     /// With --home, creates an afip_c profile from the home (emisor.toml,
     /// certificate, key, login cache). Without it, creates a generic profile
@@ -46,6 +48,11 @@ enum Command {
         /// A CLI output directory: every invoice-*.toml (and its PDF) in it.
         #[arg(long)]
         history: Option<PathBuf>,
+        /// CLI drafts (TOML files) to add as the profile's drafts, named
+        /// after the file. Their home/output keys and the issuer the profile
+        /// provides are dropped.
+        #[arg(long = "draft", value_name = "FILE")]
+        drafts: Vec<PathBuf>,
     },
 }
 
@@ -57,19 +64,23 @@ fn main() -> Result<()> {
             profile,
             home,
             history,
+            drafts,
         } => {
-            if home.is_none() && history.is_none() {
-                anyhow::bail!("pass --home, --history or both");
-            }
             let data_dir = Config::data_dir()?;
             let db = open_db(&data_dir)?;
-            import::run(
-                &db.conn(),
-                &data_dir,
-                &profile,
-                home.as_deref(),
-                history.as_deref(),
-            )
+            let conn = db.conn();
+            if home.is_some() || history.is_some() {
+                import::run(
+                    &conn,
+                    &data_dir,
+                    &profile,
+                    home.as_deref(),
+                    history.as_deref(),
+                )?;
+            } else if drafts.is_empty() {
+                anyhow::bail!("pass --home, --history and/or --draft");
+            }
+            import::drafts(&conn, &profile, &drafts)
         }
     }
 }

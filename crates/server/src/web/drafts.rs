@@ -1,0 +1,440 @@
+//! Draft pages: list, create, edit, and dry-run / preview / issue.
+
+use afip::Environment;
+use axum::extract::{Path, Query, State};
+use axum::http::header;
+use axum::response::{IntoResponse, Redirect};
+use axum::routing::{get, post};
+use axum::{Form, Router};
+use maud::{Html, html};
+use serde::Deserialize;
+
+use super::layout::{self, Flash, with_error, with_notice};
+use super::profiles::find as find_profile;
+use crate::activity::{self, Actor};
+use crate::app::{AppError, AppState, PageResult};
+use crate::auth::User;
+use crate::drafts::{self, Draft};
+use crate::issue::{self, Request};
+use crate::profiles::{self, Format, Profile};
+use crate::{db, invoices};
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/drafts", get(list))
+        .route("/drafts/new", get(new_page).post(create))
+        .route("/drafts/{profile}/{name}", get(edit).post(save))
+        .route("/drafts/{profile}/{name}/delete", post(delete))
+        .route("/drafts/{profile}/{name}/run", post(run))
+}
+
+fn draft_path(draft: &Draft) -> String {
+    format!("/drafts/{}/{}", draft.profile, draft.name)
+}
+
+async fn list(
+    _: User,
+    State(state): State<AppState>,
+    Query(flash): Query<Flash>,
+) -> PageResult<Html> {
+    let drafts = drafts::list(&state.db.conn(), None)?;
+    Ok(layout::page(
+        "Drafts",
+        "/drafts",
+        html! {
+            h1 { "Drafts" }
+            (flash.render())
+            div.actions { a.button href="/drafts/new" { "New draft" } }
+            @if drafts.is_empty() {
+                p.muted { "No drafts yet." }
+            } @else {
+                div.table-wrap { table {
+                    thead { tr { th { "Draft" } th { "Profile" } th { "Updated" } } }
+                    tbody {
+                        @for d in &drafts {
+                            tr {
+                                td { a href=(draft_path(d)) { (d.name) } }
+                                td { (d.profile) }
+                                td.num.muted { (db::display_time(&d.updated_at)) }
+                            }
+                        }
+                    }
+                } }
+            }
+        },
+    ))
+}
+
+#[derive(Deserialize)]
+struct NewQuery {
+    profile: Option<String>,
+    #[serde(flatten)]
+    flash: Flash,
+}
+
+async fn new_page(
+    _: User,
+    State(state): State<AppState>,
+    Query(query): Query<NewQuery>,
+) -> PageResult<Html> {
+    let profiles = profiles::list(&state.db.conn())?;
+    if profiles.is_empty() {
+        return Err(AppError::bad_request("Create a profile first."));
+    }
+    let chosen = query
+        .profile
+        .as_deref()
+        .and_then(|slug| profiles.iter().find(|p| p.slug == slug))
+        .unwrap_or(&profiles[0]);
+    Ok(layout::page(
+        "New draft",
+        "/drafts",
+        html! {
+            h1 { "New draft" }
+            (query.flash.render())
+            form.filters method="get" action="/drafts/new" {
+                label { "Profile"
+                    select name="profile" onchange="this.form.submit()" {
+                        @for p in &profiles {
+                            option value=(p.slug) selected[p.slug == chosen.slug] { (p.slug) " (" (p.format.as_str()) ")" }
+                        }
+                    }
+                }
+                noscript { button.secondary { "Change profile" } }
+            }
+            form.stack method="post" action="/drafts/new" {
+                input type="hidden" name="profile" value=(chosen.slug);
+                label { "Name" input name="name" required placeholder="acme-monthly"; }
+                label { "Draft (TOML)"
+                    textarea name="toml" spellcheck="false" { (drafts::template(chosen.format)) }
+                }
+                (issuer_note(chosen.format))
+                div { button { "Create draft" } }
+            }
+        },
+    ))
+}
+
+fn issuer_note(format: Format) -> Html {
+    html! {
+        p.muted {
+            @match format {
+                Format::AfipC => "The issuer ([emisor]), número, fecha and CAE are filled in when issuing.",
+                Format::Generic => "The issuer ([company]) comes from the profile.",
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct CreateForm {
+    profile: String,
+    name: String,
+    toml: String,
+}
+
+async fn create(
+    _: User,
+    State(state): State<AppState>,
+    Form(form): Form<CreateForm>,
+) -> PageResult {
+    let profile = find_profile(&state, &form.profile)?;
+    let name = form.name.trim();
+    let back = format!("/drafts/new?profile={}", profile.slug);
+    let conn = state.db.conn();
+    if drafts::get(&conn, &profile.slug, name)?.is_some() {
+        return Ok(Redirect::to(&with_error(
+            &back,
+            &format!("{} already has a draft named {name}", profile.slug),
+        ))
+        .into_response());
+    }
+    match drafts::save(&conn, &profile, name, &form.toml) {
+        Ok(()) => {
+            activity::log(
+                &conn,
+                &Actor::Dashboard,
+                "create draft",
+                Some(&profile.slug),
+                true,
+                name,
+            );
+            let path = format!("/drafts/{}/{name}", profile.slug);
+            Ok(Redirect::to(&with_notice(&path, "Draft created.")).into_response())
+        }
+        Err(e) => Ok(Redirect::to(&with_error(&back, &e.to_string())).into_response()),
+    }
+}
+
+fn find(state: &AppState, profile: &str, name: &str) -> Result<(Profile, Draft), AppError> {
+    let profile = find_profile(state, profile)?;
+    let draft = drafts::get(&state.db.conn(), &profile.slug, name)?
+        .ok_or_else(|| AppError::not_found("Draft"))?;
+    Ok((profile, draft))
+}
+
+/// The result of a dry run, shown on the draft's page.
+struct DryRun {
+    ok: bool,
+    lines: Vec<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct EditQuery {
+    #[serde(flatten)]
+    flash: Flash,
+}
+
+async fn edit(
+    _: User,
+    State(state): State<AppState>,
+    Path((profile, name)): Path<(String, String)>,
+    Query(query): Query<EditQuery>,
+) -> PageResult<Html> {
+    let (profile, draft) = find(&state, &profile, &name)?;
+    Ok(edit_page(&state, &profile, &draft, &query.flash, "", None))
+}
+
+fn edit_page(
+    state: &AppState,
+    profile: &Profile,
+    draft: &Draft,
+    flash: &Flash,
+    set: &str,
+    dry_run: Option<DryRun>,
+) -> Html {
+    let path = draft_path(draft);
+    let production = profile.format == Format::AfipC
+        && profile
+            .emisor(&state.config.data_dir)
+            .is_ok_and(|e| e.environment == Environment::Produccion);
+    let incomplete = drafts::completeness(profile, &draft.toml);
+    let confirm = if production {
+        "Issue a REAL invoice in AFIP producción? This cannot be undone."
+    } else {
+        "Issue this invoice?"
+    };
+    let schema = invoicy::schema_doc::format(profile.format.as_str()).unwrap_or_default();
+    layout::page(
+        &draft.name,
+        "/drafts",
+        html! {
+            h1 { (draft.name) " " span.muted { "· " a href={ "/profiles/" (profile.slug) } { (profile.slug) } } }
+            (flash.render())
+
+            h2 { "Issue" }
+            @if production {
+                p.warn { "This profile is in AFIP producción: issuing creates a real, fiscally valid invoice." }
+            }
+            @if let Some(dry_run) = dry_run {
+                @if dry_run.ok {
+                    p.notice { "Dry run: the invoice is valid and renders. Nothing was issued.\n" (dry_run.lines.join("\n")) }
+                } @else {
+                    p.error { (dry_run.lines.join("\n")) }
+                }
+            }
+            form.stack method="post" action={ (path) "/run" } {
+                label { "Overrides, one KEY=VALUE per line (as invoicy generate --set)"
+                    textarea name="set" spellcheck="false" style="min-height: 90px"
+                        placeholder="comprobante.periodo_desde=01/12/2026" { (set) }
+                }
+                div.actions {
+                    button.secondary name="action" value="dry_run" { "Dry run" }
+                    button.secondary name="action" value="preview" formtarget="_blank" { "Preview PDF" }
+                    button name="action" value="issue" onclick={ "return confirm('" (confirm) "')" } { "Issue" }
+                }
+            }
+
+            h2 { "Draft" }
+            @if let Some(why) = incomplete {
+                p.warn { "Not a complete invoice yet; the overrides must fill in the rest when issuing:\n" (why) }
+            }
+            form.stack method="post" action=(path) {
+                textarea name="toml" spellcheck="false" { (draft.toml) }
+                (issuer_note(profile.format))
+                div.actions {
+                    button { "Save" }
+                    span.muted { "Updated " (db::display_time(&draft.updated_at)) }
+                }
+            }
+            details {
+                summary { "Fields of " (profile.format.as_str()) }
+                pre { (schema) }
+            }
+            form method="post" action={ (path) "/delete" } onsubmit="return confirm('Delete this draft?')" {
+                button.danger { "Delete draft" }
+            }
+        },
+    )
+}
+
+#[derive(Deserialize)]
+struct SaveForm {
+    toml: String,
+}
+
+async fn save(
+    _: User,
+    State(state): State<AppState>,
+    Path((profile, name)): Path<(String, String)>,
+    Form(form): Form<SaveForm>,
+) -> PageResult {
+    let (profile, draft) = find(&state, &profile, &name)?;
+    let path = draft_path(&draft);
+    let conn = state.db.conn();
+    Ok(match drafts::save(&conn, &profile, &name, &form.toml) {
+        Ok(()) => {
+            activity::log(
+                &conn,
+                &Actor::Dashboard,
+                "edit draft",
+                Some(&profile.slug),
+                true,
+                &name,
+            );
+            Redirect::to(&with_notice(&path, "Saved."))
+        }
+        Err(e) => Redirect::to(&with_error(&path, &format!("Not saved: {e}"))),
+    }
+    .into_response())
+}
+
+async fn delete(
+    _: User,
+    State(state): State<AppState>,
+    Path((profile, name)): Path<(String, String)>,
+) -> PageResult {
+    let (profile, _) = find(&state, &profile, &name)?;
+    let conn = state.db.conn();
+    drafts::delete(&conn, &profile, &name)?;
+    activity::log(
+        &conn,
+        &Actor::Dashboard,
+        "delete draft",
+        Some(&profile.slug),
+        true,
+        &name,
+    );
+    Ok(Redirect::to(&with_notice("/drafts", &format!("Deleted {name}."))).into_response())
+}
+
+#[derive(Deserialize)]
+struct RunForm {
+    action: String,
+    #[serde(default)]
+    set: String,
+}
+
+/// The overrides textarea: one `KEY=VALUE` per non-empty line.
+fn overrides(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+async fn run(
+    _: User,
+    State(state): State<AppState>,
+    Path((profile, name)): Path<(String, String)>,
+    Form(form): Form<RunForm>,
+) -> PageResult {
+    let (profile, draft) = find(&state, &profile, &name)?;
+    let request = Request {
+        profile: profile.clone(),
+        draft: Some(draft.name.clone()),
+        toml: draft.toml.clone(),
+        set: overrides(&form.set),
+    };
+    let actor = Actor::Dashboard;
+    match form.action.as_str() {
+        "dry_run" => {
+            let dry_run = match issue::dry_run(&state, &actor, request).await {
+                Ok(checked) => DryRun {
+                    ok: true,
+                    lines: checked.summary,
+                },
+                Err(e) => DryRun {
+                    ok: false,
+                    lines: vec![e.to_string()],
+                },
+            };
+            Ok(edit_page(
+                &state,
+                &profile,
+                &draft,
+                &Flash::default(),
+                &form.set,
+                Some(dry_run),
+            )
+            .into_response())
+        }
+        "preview" => match issue::dry_run(&state, &actor, request).await {
+            Ok(checked) => Ok((
+                [
+                    (header::CONTENT_TYPE, "application/pdf".to_string()),
+                    (
+                        header::CONTENT_DISPOSITION,
+                        format!("inline; filename=\"{name}-preview.pdf\""),
+                    ),
+                ],
+                checked.pdf,
+            )
+                .into_response()),
+            Err(e) => Err(AppError::bad_request(e.to_string())),
+        },
+        "issue" => match issue::issue(&state, &actor, request).await {
+            Ok(issued) => {
+                let path = format!("/invoices/{}", issued.invoice_id);
+                let message = match &issued.warning {
+                    Some(warning) => {
+                        Redirect::to(&with_error(&path, &format!("Issued, but: {warning}")))
+                    }
+                    None => Redirect::to(&with_notice(
+                        &path,
+                        &format!(
+                            "Issued {} for {}.",
+                            issued.facts.number,
+                            invoices::money(issued.facts.total, &issued.facts.currency)
+                        ),
+                    )),
+                };
+                Ok(message.into_response())
+            }
+            Err(issue::Error::Rejected { invoice_id, .. }) => {
+                // The invoice page shows AFIP's answer.
+                Ok(Redirect::to(&format!("/invoices/{invoice_id}")).into_response())
+            }
+            Err(e) => {
+                let dry_run = DryRun {
+                    ok: false,
+                    lines: vec![format!("Nothing was issued: {e}")],
+                };
+                Ok(edit_page(
+                    &state,
+                    &profile,
+                    &draft,
+                    &Flash::default(),
+                    &form.set,
+                    Some(dry_run),
+                )
+                .into_response())
+            }
+        },
+        other => Err(AppError::bad_request(format!("unknown action {other}"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overrides_are_one_per_line() {
+        assert_eq!(
+            overrides("a=1\n\n  b.c=2 \r\n"),
+            vec!["a=1".to_string(), "b.c=2".to_string()]
+        );
+    }
+}

@@ -1,5 +1,6 @@
 //! The dashboard pages.
 
+mod drafts;
 mod invoices;
 pub mod layout;
 mod profiles;
@@ -17,6 +18,7 @@ use crate::db;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/activity", get(activity_page))
+        .merge(drafts::routes())
         .merge(invoices::routes())
         .merge(profiles::routes())
 }

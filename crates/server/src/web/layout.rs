@@ -6,6 +6,7 @@ use serde::Deserialize;
 /// Dashboard sections: `(path, label)`, in navigation order.
 const NAV: &[(&str, &str)] = &[
     ("/invoices", "Invoices"),
+    ("/drafts", "Drafts"),
     ("/profiles", "Profiles"),
     ("/activity", "Activity"),
 ];
