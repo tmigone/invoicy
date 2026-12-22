@@ -1,9 +1,10 @@
 //! The dashboard's page frame and styles.
 
 use maud::{DOCTYPE, Html, html};
+use serde::Deserialize;
 
 /// Dashboard sections: `(path, label)`, in navigation order.
-const NAV: &[(&str, &str)] = &[("/activity", "Activity")];
+const NAV: &[(&str, &str)] = &[("/profiles", "Profiles"), ("/activity", "Activity")];
 
 const CSS: &str = r#"
 :root {
@@ -121,5 +122,64 @@ pub fn bare(title: &str, body: Html) -> Html {
     html! {
         (head(title))
         main { (body) }
+    }
+}
+
+/// The notice or error a redirect asked a page to show (`?notice=` /
+/// `?error=`), so a form's result survives the redirect after it.
+#[derive(Debug, Default, Deserialize)]
+pub struct Flash {
+    pub notice: Option<String>,
+    pub error: Option<String>,
+}
+
+impl Flash {
+    pub fn render(&self) -> Html {
+        html! {
+            @if let Some(notice) = &self.notice { p.notice { (notice) } }
+            @if let Some(error) = &self.error { p.error { (error) } }
+        }
+    }
+}
+
+/// `path?notice=<message>`.
+pub fn with_notice(path: &str, message: &str) -> String {
+    with_param(path, "notice", message)
+}
+
+/// `path?error=<message>`.
+pub fn with_error(path: &str, message: &str) -> String {
+    with_param(path, "error", message)
+}
+
+fn with_param(path: &str, key: &str, value: &str) -> String {
+    let sep = if path.contains('?') { '&' } else { '?' };
+    format!("{path}{sep}{key}={}", encode(value))
+}
+
+/// Percent-encode a query value.
+fn encode(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flash_params_are_encoded() {
+        assert_eq!(
+            with_notice("/x", "Saved & done"),
+            "/x?notice=Saved%20%26%20done"
+        );
+        assert_eq!(with_error("/x?a=1", "ñ"), "/x?a=1&error=%C3%B1");
     }
 }

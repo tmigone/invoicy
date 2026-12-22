@@ -25,6 +25,15 @@ const MIGRATIONS: &[&str] = &[
         detail TEXT NOT NULL DEFAULT ''
     );
     CREATE INDEX activity_at ON activity (at);",
+    // 2: profiles. An afip_c profile's issuer lives in its home on disk; a
+    // generic profile's issuer is `company` (JSON).
+    "CREATE TABLE profiles (
+        id INTEGER PRIMARY KEY,
+        slug TEXT NOT NULL UNIQUE,
+        format TEXT NOT NULL CHECK (format IN ('afip_c', 'generic')),
+        company TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+    );",
 ];
 
 /// A shared connection. Every query is short, and there is one user: a single

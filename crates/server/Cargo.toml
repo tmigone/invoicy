@@ -8,6 +8,8 @@ license = "MIT"
 [dependencies]
 # The invoice pipeline, shared with the CLI
 invoicy = { path = "../invoicy" }
+afip = { path = "../afip" }
+schema = { path = "../schema" }
 
 # Web
 axum = { version = "0.8", features = ["form", "query", "multipart"] }
@@ -22,6 +24,7 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+serde_urlencoded = "0.7"
 toml = "0.8"
 chrono = "0.4"
 

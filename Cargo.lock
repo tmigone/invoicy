@@ -1614,6 +1614,7 @@ dependencies = [
 name = "invoicy-server"
 version = "0.1.0"
 dependencies = [
+ "afip",
  "anyhow",
  "axum",
  "axum-extra",
@@ -1624,8 +1625,10 @@ dependencies = [
  "maud",
  "rand 0.9.4",
  "rusqlite",
+ "schema",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "sha2",
  "subtle",
  "time",

@@ -1,6 +1,7 @@
 //! The dashboard pages.
 
 pub mod layout;
+mod profiles;
 
 use axum::Router;
 use axum::extract::State;
@@ -13,7 +14,9 @@ use crate::auth::User;
 use crate::db;
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/activity", get(activity_page))
+    Router::new()
+        .route("/activity", get(activity_page))
+        .merge(profiles::routes())
 }
 
 async fn activity_page(_: User, State(state): State<AppState>) -> PageResult<Html> {

@@ -6,6 +6,7 @@ mod app;
 mod auth;
 mod config;
 mod db;
+mod profiles;
 mod web;
 
 use anyhow::Result;
@@ -42,6 +43,7 @@ fn open_db(data_dir: &std::path::Path) -> Result<Db> {
 async fn serve() -> Result<()> {
     let config = Config::from_env()?;
     let db = open_db(&config.data_dir)?;
+    profiles::fix_home_paths(&db.conn(), &config.data_dir)?;
     let listen = config.listen;
     println!(
         "invoicy-server: data in {}, listening on http://{listen}",

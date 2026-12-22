@@ -10,6 +10,7 @@ use axum::routing::get;
 use crate::auth::LoginLimiter;
 use crate::config::Config;
 use crate::db::Db;
+use crate::profiles::AfipLocks;
 use crate::web;
 
 #[derive(Clone)]
@@ -17,6 +18,7 @@ pub struct AppState {
     pub db: Db,
     pub config: Arc<Config>,
     pub login_limiter: Arc<LoginLimiter>,
+    pub afip_locks: Arc<AfipLocks>,
 }
 
 impl AppState {
@@ -25,13 +27,14 @@ impl AppState {
             db,
             config: Arc::new(config),
             login_limiter: Arc::new(LoginLimiter::default()),
+            afip_locks: Arc::new(AfipLocks::default()),
         }
     }
 }
 
 pub fn router(state: AppState) -> Router {
     Router::new()
-        .route("/", get(|| async { Redirect::to("/activity") }))
+        .route("/", get(|| async { Redirect::to("/profiles") }))
         .merge(crate::auth::routes())
         .merge(web::routes())
         .with_state(state)
@@ -42,6 +45,22 @@ pub fn router(state: AppState) -> Router {
 pub struct AppError {
     pub status: StatusCode,
     pub message: String,
+}
+
+impl AppError {
+    pub fn not_found(what: &str) -> Self {
+        Self {
+            status: StatusCode::NOT_FOUND,
+            message: format!("{what} not found"),
+        }
+    }
+
+    pub fn bad_request(message: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            message: message.into(),
+        }
+    }
 }
 
 impl<E: Into<anyhow::Error>> From<E> for AppError {
