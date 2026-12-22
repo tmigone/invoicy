@@ -34,6 +34,30 @@ const MIGRATIONS: &[&str] = &[
         company TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL
     );",
+    // 3: invoices. `record` is the invoice's TOML as the CLI writes it; the
+    // other columns are read from it, to list and filter invoices by.
+    "CREATE TABLE invoices (
+        id INTEGER PRIMARY KEY,
+        profile_id INTEGER NOT NULL REFERENCES profiles (id),
+        status TEXT NOT NULL CHECK (status IN ('pending', 'issued', 'failed')),
+        number TEXT,
+        issue_date TEXT,
+        client TEXT,
+        total REAL,
+        currency TEXT,
+        cae TEXT,
+        record TEXT,
+        pdf BLOB,
+        draft TEXT,
+        source TEXT NOT NULL,
+        error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE INDEX invoices_created ON invoices (created_at);
+    -- A profile never issues the same number twice.
+    CREATE UNIQUE INDEX invoices_number ON invoices (profile_id, number)
+        WHERE status = 'issued';",
 ];
 
 /// A shared connection. Every query is short, and there is one user: a single

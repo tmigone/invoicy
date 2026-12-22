@@ -6,8 +6,12 @@ mod app;
 mod auth;
 mod config;
 mod db;
+mod import;
+mod invoices;
 mod profiles;
 mod web;
+
+use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -26,12 +30,47 @@ struct Cli {
 enum Command {
     /// Serve the dashboard and the API (the default).
     Serve,
+    /// Import a CLI home and/or output directory into a profile.
+    ///
+    /// With --home, creates an afip_c profile from the home (emisor.toml,
+    /// certificate, key, login cache). Without it, creates a generic profile
+    /// whose company is the most recent invoice's in --history. If the
+    /// profile exists, only adds the invoices it doesn't have.
+    Import {
+        /// Profile name (lowercase letters, digits, - and _).
+        #[arg(long)]
+        profile: String,
+        /// A CLI AFIP home (the directory with emisor.toml).
+        #[arg(long)]
+        home: Option<PathBuf>,
+        /// A CLI output directory: every invoice-*.toml (and its PDF) in it.
+        #[arg(long)]
+        history: Option<PathBuf>,
+    },
 }
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command.unwrap_or(Command::Serve) {
         Command::Serve => serve(),
+        Command::Import {
+            profile,
+            home,
+            history,
+        } => {
+            if home.is_none() && history.is_none() {
+                anyhow::bail!("pass --home, --history or both");
+            }
+            let data_dir = Config::data_dir()?;
+            let db = open_db(&data_dir)?;
+            import::run(
+                &db.conn(),
+                &data_dir,
+                &profile,
+                home.as_deref(),
+                history.as_deref(),
+            )
+        }
     }
 }
 

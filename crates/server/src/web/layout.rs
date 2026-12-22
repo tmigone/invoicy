@@ -4,7 +4,11 @@ use maud::{DOCTYPE, Html, html};
 use serde::Deserialize;
 
 /// Dashboard sections: `(path, label)`, in navigation order.
-const NAV: &[(&str, &str)] = &[("/profiles", "Profiles"), ("/activity", "Activity")];
+const NAV: &[(&str, &str)] = &[
+    ("/invoices", "Invoices"),
+    ("/profiles", "Profiles"),
+    ("/activity", "Activity"),
+];
 
 const CSS: &str = r#"
 :root {

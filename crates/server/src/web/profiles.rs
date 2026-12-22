@@ -339,6 +339,7 @@ async fn show(
         html! {
             h1 { (slug) " " span.muted { "· " (profile.format.as_str()) } }
             (flash.render())
+            div.actions { a.button.secondary href={ "/invoices?profile=" (slug) } { "Invoices" } }
             (body)
         },
     ))
