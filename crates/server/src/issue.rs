@@ -274,8 +274,8 @@ fn issue_blocking(
     let facts = Facts::from_record(&record)?;
     db.conn().execute(
         "UPDATE invoices SET status = 'issued', number = ?1, issue_date = ?2, client = ?3,
-             total = ?4, currency = ?5, cae = ?6, record = ?7, updated_at = ?8
-         WHERE id = ?9",
+             total = ?4, currency = ?5, cae = ?6, record = ?7, updated_at = ?8, issued_on = ?9
+         WHERE id = ?10",
         params![
             facts.number,
             facts.issue_date,
@@ -285,6 +285,7 @@ fn issue_blocking(
             facts.cae,
             record,
             db::now(),
+            facts.issued_on_or(&db::now()),
             invoice_id
         ],
     )?;

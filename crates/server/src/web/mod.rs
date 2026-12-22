@@ -4,6 +4,7 @@ mod drafts;
 mod icons;
 mod invoices;
 pub mod layout;
+mod overview;
 mod profiles;
 mod tokens;
 
@@ -19,6 +20,7 @@ use crate::db;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .route("/", get(overview::page))
         .route("/activity", get(activity_page))
         .merge(drafts::routes())
         .merge(invoices::routes())

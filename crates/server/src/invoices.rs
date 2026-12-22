@@ -2,6 +2,7 @@
 //! and the API list them by.
 
 use anyhow::{Result, bail};
+use chrono::NaiveDate;
 use rusqlite::{Connection, OptionalExtension, params};
 use toml::Value;
 
@@ -14,6 +15,8 @@ pub struct Facts {
     pub total: f64,
     pub currency: String,
     pub cae: Option<String>,
+    /// `issue_date` as a date, when it can be read as one.
+    pub issued_on: Option<NaiveDate>,
 }
 
 impl Facts {
@@ -46,6 +49,7 @@ impl Facts {
                     .unwrap_or(0.0),
                 currency: text("invoice.currency"),
                 cae: None,
+                issued_on: parse_date(&text("invoice.date"), GENERIC_DATES),
             }),
             Some("afip_c") => Ok(Facts {
                 number: format!(
@@ -60,10 +64,40 @@ impl Facts {
                 total: number("totales.total"),
                 currency: "ARS".into(),
                 cae: Some(text("cae.numero")).filter(|cae| !cae.is_empty()),
+                issued_on: parse_date(&text("comprobante.fecha_emision"), &["%d/%m/%Y"]),
             }),
             other => bail!("not an invoice record (format {other:?})"),
         }
     }
+
+    /// The issue date to sort and group the invoice by (`YYYY-MM-DD`): its
+    /// own date, or else the day it was recorded (`recorded_at`, RFC 3339).
+    pub fn issued_on_or(&self, recorded_at: &str) -> String {
+        match self.issued_on {
+            Some(date) => date.to_string(),
+            None => recorded_at.chars().take(10).collect(),
+        }
+    }
+}
+
+/// The date formats a generic invoice's free-text `invoice.date` is tried
+/// with, in order (month-first before day-first, as in English invoices).
+const GENERIC_DATES: &[&str] = &[
+    "%b %d %Y",
+    "%B %d %Y",
+    "%b %d, %Y",
+    "%B %d, %Y",
+    "%Y-%m-%d",
+    "%m/%d/%Y",
+    "%d/%m/%Y",
+    "%d.%m.%Y",
+];
+
+fn parse_date(text: &str, formats: &[&str]) -> Option<NaiveDate> {
+    let text = text.trim();
+    formats
+        .iter()
+        .find_map(|format| NaiveDate::parse_from_str(text, format).ok())
 }
 
 /// The value at a dotted `path`.
@@ -112,6 +146,8 @@ pub struct Invoice {
     pub status: Status,
     pub number: Option<String>,
     pub issue_date: Option<String>,
+    /// `YYYY-MM-DD`, see [`Facts::issued_on_or`].
+    pub issued_on: Option<String>,
     pub client: Option<String>,
     pub total: Option<f64>,
     pub currency: Option<String>,
@@ -124,7 +160,7 @@ pub struct Invoice {
 }
 
 const COLUMNS: &str = "i.id, p.slug, i.status, i.number, i.issue_date, i.client, i.total,
-    i.currency, i.cae, i.draft, i.source, i.error, i.created_at, i.pdf IS NOT NULL";
+    i.currency, i.cae, i.draft, i.source, i.error, i.created_at, i.pdf IS NOT NULL, i.issued_on";
 
 fn from_row(row: &rusqlite::Row) -> rusqlite::Result<Invoice> {
     Ok(Invoice {
@@ -142,6 +178,7 @@ fn from_row(row: &rusqlite::Row) -> rusqlite::Result<Invoice> {
         error: row.get(11)?,
         created_at: row.get(12)?,
         has_pdf: row.get(13)?,
+        issued_on: row.get(14)?,
     })
 }
 
@@ -234,8 +271,8 @@ pub fn insert_issued(conn: &Connection, invoice: Recorded) -> Result<i64> {
     let facts = Facts::from_record(invoice.record)?;
     conn.execute(
         "INSERT INTO invoices (profile_id, status, number, issue_date, client, total, currency,
-             cae, record, pdf, source, created_at, updated_at)
-         VALUES (?1, 'issued', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
+             cae, record, pdf, source, created_at, updated_at, issued_on)
+         VALUES (?1, 'issued', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12)",
         params![
             invoice.profile_id,
             facts.number,
@@ -248,9 +285,32 @@ pub fn insert_issued(conn: &Connection, invoice: Recorded) -> Result<i64> {
             invoice.pdf,
             invoice.source,
             invoice.created_at,
+            facts.issued_on_or(invoice.created_at),
         ],
     )?;
     Ok(conn.last_insert_rowid())
+}
+
+/// Fill in `issued_on` for issued invoices recorded before it existed.
+pub fn backfill_issued_on(conn: &Connection) -> Result<()> {
+    let rows: Vec<(i64, String, String)> = conn
+        .prepare(
+            "SELECT id, record, created_at FROM invoices
+             WHERE issued_on IS NULL AND record IS NOT NULL",
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    for (id, record, created_at) in rows {
+        let issued_on = match Facts::from_record(&record) {
+            Ok(facts) => facts.issued_on_or(&created_at),
+            Err(_) => created_at.chars().take(10).collect(),
+        };
+        conn.execute(
+            "UPDATE invoices SET issued_on = ?1 WHERE id = ?2",
+            params![issued_on, id],
+        )?;
+    }
+    Ok(())
 }
 
 /// An amount the way invoices print it: `1.234,50` for pesos, `1,234.50`
@@ -299,6 +359,7 @@ mod tests {
         assert_eq!(facts.client, "Cliente SA");
         assert_eq!(facts.total, 1500.0);
         assert_eq!(facts.cae.as_deref(), Some("76123456789012"));
+        assert_eq!(facts.issued_on_or("x"), "2026-12-01");
 
         let generic = r#"
             format = "generic"
@@ -316,6 +377,7 @@ mod tests {
         let facts = Facts::from_record(generic).unwrap();
         assert_eq!((facts.number.as_str(), facts.total), ("2026.12", 1250.5));
         assert_eq!(facts.cae, None);
+        assert_eq!(facts.issued_on_or("2027-01-02T00:00:00Z"), "2026-12-01");
 
         assert!(Facts::from_record("x = 1").is_err());
     }

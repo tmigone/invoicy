@@ -81,6 +81,10 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE invoices ADD COLUMN idempotency_key TEXT;
     CREATE UNIQUE INDEX invoices_idempotency ON invoices (idempotency_key)
         WHERE idempotency_key IS NOT NULL;",
+    // 6: the issue date as a date (YYYY-MM-DD), to group invoices by month.
+    // Filled in for existing invoices by invoices::backfill_issued_on.
+    "ALTER TABLE invoices ADD COLUMN issued_on TEXT;
+    CREATE INDEX invoices_issued_on ON invoices (issued_on);",
 ];
 
 /// A shared connection. Every query is short, and there is one user: a single

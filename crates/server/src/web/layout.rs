@@ -15,6 +15,7 @@ const NAV: &[(&str, &[NavItem])] = &[
     (
         "",
         &[
+            ("/", "Overview", "overview"),
             ("/invoices", "Invoices", "invoices"),
             ("/drafts", "Drafts", "drafts"),
         ],
@@ -70,7 +71,8 @@ a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 
 /* Frame */
-.app { display: grid; grid-template-columns: 248px 1fr; min-height: 100vh; }
+.app { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
+.app > div { min-width: 0; }
 .sidebar {
   position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column;
   background: var(--sidebar); border-right: 1px solid var(--border); padding: 16px 12px;
@@ -222,10 +224,10 @@ svg.chart .hit { fill: transparent; }
 .all-clear .icon { color: var(--ok); }
 
 @media (max-width: 980px) {
-  .overview { grid-template-columns: 1fr; }
+  .overview { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
-  .app { grid-template-columns: 1fr; }
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .sidebar { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center;
     gap: 4px 8px; padding: 10px 12px; border-right: none; border-bottom: 1px solid var(--border); }
   .brand { padding: 0 8px 0 0; }

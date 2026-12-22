@@ -12,6 +12,7 @@ mod import;
 mod invoices;
 mod issue;
 mod profiles;
+mod stats;
 mod tokens;
 mod web;
 
@@ -96,6 +97,7 @@ async fn serve() -> Result<()> {
     let config = Config::from_env()?;
     let db = open_db(&config.data_dir)?;
     profiles::fix_home_paths(&db.conn(), &config.data_dir)?;
+    invoices::backfill_issued_on(&db.conn())?;
     let listen = config.listen;
     println!(
         "invoicy-server: data in {}, listening on http://{listen}",
