@@ -11,6 +11,7 @@ use maud::{Html, html};
 use schema::generic::Company;
 use serde::Deserialize;
 
+use super::icons::icon;
 use super::layout::{self, Flash, with_error, with_notice};
 use crate::activity::{self, Actor};
 use crate::app::{AppError, AppState, PageResult};
@@ -48,7 +49,7 @@ async fn list(
         html! {
             h1 { "Profiles" }
             (flash.render())
-            div.actions { a.button href="/profiles/new" { "New profile" } }
+            div.actions { a.button.primary href="/profiles/new" { (icon("plus")) "New profile" } }
             @if profiles.is_empty() {
                 p.muted { "No profiles yet. Create one, or import a CLI home with "
                     code { "invoicy-server import" } "." }
@@ -119,13 +120,13 @@ async fn new_page(_: User, Query(flash): Query<Flash>) -> Html {
                 label { "CUIT" input name="cuit" required inputmode="numeric" placeholder="20111111112"; }
                 label { "Punto de venta (Web Services)" input name="punto_venta" required inputmode="numeric"; }
                 (emisor_fields(None))
-                div { button { "Create AFIP profile" } }
+                div { button.primary { "Create AFIP profile" } }
             }
             h2 { "Generic" }
             form.stack method="post" action="/profiles/new/generic" {
                 label { "Name" input name="slug" required placeholder="acme"; }
                 (company_fields(None))
-                div { button { "Create generic profile" } }
+                div { button.primary { "Create generic profile" } }
             }
         },
     )
@@ -329,7 +330,7 @@ async fn show(
             h2 { "Company" }
             form.stack method="post" action={ "/profiles/" (slug) } {
                 (company_fields(Some(&profile.company()?)))
-                div { button { "Save" } }
+                div { button.primary { "Save" } }
             }
         },
     };
@@ -337,9 +338,9 @@ async fn show(
         &slug,
         "/profiles",
         html! {
-            h1 { (slug) " " span.muted { "· " (profile.format.as_str()) } }
+            h1 { (slug) " " span.sub { "· " (profile.format.as_str()) } }
             (flash.render())
-            div.actions { a.button.secondary href={ "/invoices?profile=" (slug) } { "Invoices" } }
+            div.actions { a.button href={ "/invoices?profile=" (slug) } { (icon("invoices")) "Invoices" } }
             (body)
         },
     ))
@@ -354,14 +355,14 @@ fn afip_profile(profile: &Profile, emisor: &EmisorProfile, certificate: &Certifi
             dt { "Environment" } dd {
                 @match emisor.environment {
                     Environment::Produccion => span.badge.error { "producción: real invoices" },
-                    Environment::Homologacion => span.badge { "homologación: testing" },
+                    Environment::Homologacion => span.badge.warn { "homologación: testing" },
                 }
             }
             dt { "Certificate" } dd { (certificate_badge(certificate)) }
         }
         div.actions {
             form.inline method="post" action={ "/profiles/" (slug) "/check" } {
-                button.secondary { "Check AFIP connection" }
+                button { (icon("activity")) "Check AFIP connection" }
             }
         }
 
@@ -380,7 +381,7 @@ fn afip_profile(profile: &Profile, emisor: &EmisorProfile, certificate: &Certifi
                 details { summary { "Generate a new key instead" } (key_form(slug, true)) }
             }
             Certificate::Mismatch => {
-                p.error { "The certificate doesn't belong to this profile's private key. Paste the certificate ARCA issued for the current CSR." }
+                (layout::callout("error", html! { "The certificate doesn't belong to this profile's private key. Paste the certificate ARCA issued for the current CSR." }))
                 (csr_block(slug))
                 (certificate_form(slug))
                 details { summary { "Generate a new key instead" } (key_form(slug, true)) }
@@ -399,7 +400,7 @@ fn afip_profile(profile: &Profile, emisor: &EmisorProfile, certificate: &Certifi
         p.muted { "Printed on every invoice. The CUIT, punto de venta and environment are fixed: create another profile to change them." }
         form.stack method="post" action={ "/profiles/" (slug) } {
             (emisor_fields(Some(emisor)))
-            div { button { "Save" } }
+            div { button.primary { "Save" } }
         }
     }
 }
@@ -416,14 +417,14 @@ fn key_form(slug: &str, replacing: bool) -> Html {
                     "Replace the current key: its certificate stops working here"
                 }
             }
-            div { button.secondary { "Generate key and CSR" } }
+            div { button { "Generate key and CSR" } }
         }
     }
 }
 
 fn csr_block(slug: &str) -> Html {
     html! {
-        div.actions { a.button.secondary href={ "/profiles/" (slug) "/csr" } { "Download CSR" } }
+        div.actions { a.button href={ "/profiles/" (slug) "/csr" } { (icon("download")) "Download CSR" } }
     }
 }
 
@@ -433,7 +434,7 @@ fn certificate_form(slug: &str) -> Html {
             label { "Certificate (PEM)"
                 textarea name="pem" rows="10" required placeholder="-----BEGIN CERTIFICATE-----" style="min-height: 180px" {}
             }
-            div { button { "Save certificate" } }
+            div { button.primary { "Save certificate" } }
         }
     }
 }

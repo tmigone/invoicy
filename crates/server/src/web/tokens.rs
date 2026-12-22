@@ -7,6 +7,7 @@ use axum::{Form, Router};
 use maud::{Html, html};
 use serde::Deserialize;
 
+use super::icons::icon;
 use super::layout::{self, Flash, with_error, with_notice};
 use crate::activity::{self, Actor};
 use crate::app::{AppState, PageResult};
@@ -37,13 +38,13 @@ fn page(state: &AppState, flash: &Flash, created: Option<(&str, &str)>) -> PageR
             h1 { "API tokens" }
             (flash.render())
             @if let Some((name, secret)) = created {
-                p.notice { "Token " strong { (name) } " created. Copy it now: it won't be shown again." }
+                (layout::callout("notice", html! { "Token " strong { (name) } " created. Copy it now: it won't be shown again." }))
                 pre { (secret) }
             }
             p.muted { "Tokens authenticate API requests: " code { "Authorization: Bearer <token>" } ". See docs/server.md for the API." }
-            form.filters method="post" action="/tokens" {
+            form.toolbar method="post" action="/tokens" {
                 label { "Name" input name="name" required placeholder="claude-agent"; }
-                button { "Create token" }
+                button.primary { (icon("plus")) "Create token" }
             }
             @if !tokens.is_empty() {
                 div.table-wrap { table {

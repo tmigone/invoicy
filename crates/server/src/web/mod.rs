@@ -1,6 +1,7 @@
 //! The dashboard pages.
 
 mod drafts;
+mod icons;
 mod invoices;
 pub mod layout;
 mod profiles;

@@ -122,14 +122,14 @@ fn login_form(error: Option<&str>) -> Html {
     layout::bare(
         "Log in",
         html! {
-            form.login method="post" action="/login" {
-                h1 { "invoicy" }
+            form.login.card method="post" action="/login" {
+                (layout::login_card(html! { p.muted style="margin: 0" { "Sign in to manage your invoices." } }))
                 @if let Some(error) = error {
-                    p.error { (error) }
+                    (layout::callout("error", html! { (error) }))
                 }
                 label { "User" input name="user" autocomplete="username" required autofocus; }
                 label { "Password" input type="password" name="password" autocomplete="current-password" required; }
-                button { "Log in" }
+                button.primary style="justify-content: center" { "Log in" }
             }
         },
     )

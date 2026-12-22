@@ -8,6 +8,7 @@ use axum::routing::get;
 use maud::{Html, html};
 use serde::Deserialize;
 
+use super::icons::icon;
 use super::layout::{self, Flash};
 use crate::app::{AppError, AppState, PageResult};
 use crate::auth::User;
@@ -54,9 +55,9 @@ async fn list(
         "/invoices",
         html! {
             h1 { "Invoices" }
-            form.filters method="get" action="/invoices" {
+            form.toolbar method="get" action="/invoices" {
                 label { "Profile"
-                    select name="profile" {
+                    select name="profile" onchange="this.form.submit()" {
                         option value="" { "All" }
                         @for p in &profiles {
                             option value=(p.slug) selected[selected(&p.slug, &filter.profile)] { (p.slug) }
@@ -64,14 +65,14 @@ async fn list(
                     }
                 }
                 label { "Status"
-                    select name="status" {
+                    select name="status" onchange="this.form.submit()" {
                         option value="" { "All" }
                         @for s in [Status::Issued, Status::Pending, Status::Failed] {
                             option value=(s.as_str()) selected[selected(s.as_str(), &filter.status)] { (s.as_str()) }
                         }
                     }
                 }
-                button.secondary { "Filter" }
+                noscript { button { "Filter" } }
             }
             @if invoices.is_empty() {
                 p.muted { "No invoices." }
@@ -145,9 +146,9 @@ async fn show(
             h1 { (title) " " (status_badge(invoice.status)) }
             (flash.render())
             @if invoice.status == Status::Pending {
-                p.warn { "This invoice was being issued when the server stopped, or still is. Check the profile's last voucher on AFIP before issuing it again." }
+                (layout::callout("warn", html! { "This invoice was being issued when the server stopped, or still is. Check the profile's last voucher on AFIP before issuing it again." }))
             }
-            @if let Some(error) = &invoice.error { p.error { (error) } }
+            @if let Some(error) = &invoice.error { (layout::callout("error", html! { (error) })) }
             dl.fields {
                 dt { "Profile" } dd { a href={ "/profiles/" (invoice.profile) } { (invoice.profile) } }
                 @if let Some(date) = &invoice.issue_date { dt { "Date" } dd { (date) } }
@@ -159,10 +160,10 @@ async fn show(
             }
             div.actions {
                 @if invoice.has_pdf {
-                    a.button href={ "/invoices/" (id) "/pdf?download=1" } { "Download PDF" }
+                    a.button.primary href={ "/invoices/" (id) "/pdf?download=1" } { (icon("download")) "Download PDF" }
                 }
                 @if record.is_some() {
-                    a.button.secondary href={ "/invoices/" (id) "/record" } { "Download record (TOML)" }
+                    a.button href={ "/invoices/" (id) "/record" } { (icon("download")) "Record (TOML)" }
                 }
             }
             @if invoice.has_pdf {

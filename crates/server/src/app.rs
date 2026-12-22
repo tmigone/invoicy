@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
 
@@ -36,12 +36,25 @@ impl AppState {
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/", get(|| async { Redirect::to("/invoices") }))
+        .route("/assets/jost.woff2", get(font))
         // For uptime monitors: up, and the database answers.
         .route("/healthz", get(healthz))
         .merge(crate::auth::routes())
         .merge(crate::api::routes())
         .merge(web::routes())
         .with_state(state)
+}
+
+/// Jost (SIL Open Font License, see `assets/jost-OFL.txt`), the dashboard's
+/// typeface, served by the server itself so pages need nothing external.
+async fn font() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "font/woff2"),
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        &include_bytes!("../assets/jost.woff2")[..],
+    )
 }
 
 async fn healthz(State(state): State<AppState>) -> (StatusCode, &'static str) {
@@ -90,9 +103,11 @@ impl IntoResponse for AppError {
         let page = web::layout::bare(
             "Error",
             maud::html! {
-                h1 { (self.status) }
-                p.error { (self.message) }
-                p { a href="/" { "Back to the dashboard" } }
+                div.card.pad style="max-width: 520px" {
+                    h1 { (self.status) }
+                    (web::layout::callout("error", maud::html! { (self.message) }))
+                    a.button href="/" { "Back to the dashboard" }
+                }
             },
         );
         (self.status, page).into_response()

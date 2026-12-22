@@ -9,7 +9,8 @@ use axum::{Form, Router};
 use maud::{Html, html};
 use serde::Deserialize;
 
-use super::layout::{self, Flash, with_error, with_notice};
+use super::icons::icon;
+use super::layout::{self, Flash, callout, with_error, with_notice};
 use super::profiles::find as find_profile;
 use crate::activity::{self, Actor};
 use crate::app::{AppError, AppState, PageResult};
@@ -44,7 +45,7 @@ async fn list(
         html! {
             h1 { "Drafts" }
             (flash.render())
-            div.actions { a.button href="/drafts/new" { "New draft" } }
+            div.actions { a.button.primary href="/drafts/new" { (icon("plus")) "New draft" } }
             @if drafts.is_empty() {
                 p.muted { "No drafts yet." }
             } @else {
@@ -92,7 +93,7 @@ async fn new_page(
         html! {
             h1 { "New draft" }
             (query.flash.render())
-            form.filters method="get" action="/drafts/new" {
+            form.toolbar method="get" action="/drafts/new" {
                 label { "Profile"
                     select name="profile" onchange="this.form.submit()" {
                         @for p in &profiles {
@@ -100,7 +101,7 @@ async fn new_page(
                         }
                     }
                 }
-                noscript { button.secondary { "Change profile" } }
+                noscript { button { "Change profile" } }
             }
             form.stack method="post" action="/drafts/new" {
                 input type="hidden" name="profile" value=(chosen.slug);
@@ -109,7 +110,7 @@ async fn new_page(
                     textarea name="toml" spellcheck="false" { (drafts::template(chosen.format)) }
                 }
                 (issuer_note(chosen.format))
-                div { button { "Create draft" } }
+                div { button.primary { "Create draft" } }
             }
         },
     ))
@@ -219,41 +220,41 @@ fn edit_page(
         &draft.name,
         "/drafts",
         html! {
-            h1 { (draft.name) " " span.muted { "· " a href={ "/profiles/" (profile.slug) } { (profile.slug) } } }
+            h1 { (draft.name) " " span.sub { "· " a href={ "/profiles/" (profile.slug) } { (profile.slug) } } }
             (flash.render())
 
             h2 { "Issue" }
             @if production {
-                p.warn { "This profile is in AFIP producción: issuing creates a real, fiscally valid invoice." }
+                (callout("warn", html! { "This profile is in AFIP producción: issuing creates a real, fiscally valid invoice." }))
             }
             @if let Some(dry_run) = dry_run {
                 @if dry_run.ok {
-                    p.notice { "Dry run: the invoice is valid and renders. Nothing was issued.\n" (dry_run.lines.join("\n")) }
+                    (callout("notice", html! { strong { "Dry run passed. Nothing was issued." } "\n" (dry_run.lines.join("\n")) }))
                 } @else {
-                    p.error { (dry_run.lines.join("\n")) }
+                    (callout("error", html! { (dry_run.lines.join("\n")) }))
                 }
             }
             form.stack method="post" action={ (path) "/run" } {
-                label { "Overrides, one KEY=VALUE per line (as invoicy generate --set)"
+                label { span { "Overrides, one " code { "KEY=VALUE" } " per line (as " code { "invoicy generate --set" } ")" }
                     textarea name="set" spellcheck="false" style="min-height: 90px"
                         placeholder="comprobante.periodo_desde=01/12/2026" { (set) }
                 }
                 div.actions {
-                    button.secondary name="action" value="dry_run" { "Dry run" }
-                    button.secondary name="action" value="preview" formtarget="_blank" { "Preview PDF" }
-                    button name="action" value="issue" onclick={ "return confirm('" (confirm) "')" } { "Issue" }
+                    button name="action" value="dry_run" { (icon("play")) "Dry run" }
+                    button name="action" value="preview" formtarget="_blank" { (icon("eye")) "Preview PDF" }
+                    button.primary name="action" value="issue" onclick={ "return confirm('" (confirm) "')" } { (icon("send")) "Issue" }
                 }
             }
 
             h2 { "Draft" }
             @if let Some(why) = incomplete {
-                p.warn { "Not a complete invoice yet; the overrides must fill in the rest when issuing:\n" (why) }
+                (callout("warn", html! { "Not a complete invoice yet; the overrides must fill in the rest when issuing:\n" (why) }))
             }
             form.stack method="post" action=(path) {
                 textarea name="toml" spellcheck="false" { (draft.toml) }
                 (issuer_note(profile.format))
                 div.actions {
-                    button { "Save" }
+                    button.primary { "Save" }
                     span.muted { "Updated " (db::display_time(&draft.updated_at)) }
                 }
             }

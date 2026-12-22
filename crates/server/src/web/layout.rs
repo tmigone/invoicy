@@ -1,97 +1,240 @@
-//! The dashboard's page frame and styles.
+//! The dashboard's page frame and styles: a sidebar, a breadcrumb bar, and
+//! the content.
 
 use maud::{DOCTYPE, Html, html};
 use serde::Deserialize;
 
-/// Dashboard sections: `(path, label)`, in navigation order.
-const NAV: &[(&str, &str)] = &[
-    ("/invoices", "Invoices"),
-    ("/drafts", "Drafts"),
-    ("/profiles", "Profiles"),
-    ("/tokens", "Tokens"),
-    ("/activity", "Activity"),
+use super::icons::icon;
+
+/// A navigation entry: `(path, label, icon)`.
+type NavItem = (&'static str, &'static str, &'static str);
+
+/// Navigation: `(section, entries)`, in order. The first section has no
+/// heading.
+const NAV: &[(&str, &[NavItem])] = &[
+    (
+        "",
+        &[
+            ("/invoices", "Invoices", "invoices"),
+            ("/drafts", "Drafts", "drafts"),
+        ],
+    ),
+    (
+        "Setup",
+        &[
+            ("/profiles", "Profiles", "profiles"),
+            ("/tokens", "API tokens", "tokens"),
+        ],
+    ),
+    ("Monitor", &[("/activity", "Activity", "activity")]),
 ];
 
 const CSS: &str = r#"
+@font-face {
+  font-family: "Jost"; font-style: normal; font-weight: 300 700; font-display: swap;
+  src: url("/assets/jost.woff2") format("woff2");
+}
 :root {
-  --bg: #f7f7f5; --surface: #ffffff; --text: #1d1d1b; --muted: #6b6b66;
-  --border: #e2e2dd; --accent: #2457c5; --accent-text: #ffffff;
-  --ok: #1f7a3d; --error: #b42318; --warn: #9a6700; --code: #f0f0ec;
+  --bg: #fbfbfa; --sidebar: #f5f5f3; --surface: #ffffff; --hover: #efefec;
+  --text: #18181b; --text-2: #52514e; --muted: #85847f;
+  --border: #e6e5e1; --border-strong: #d6d5d0;
+  --accent: #4f46e5; --accent-soft: #eef0ff; --accent-text: #ffffff;
+  --ok: #15803d; --ok-soft: #ecfdf3; --error: #b42318; --error-soft: #fef3f2;
+  --warn: #a15c07; --warn-soft: #fffaeb; --code: #f3f3f0;
+  --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a; --grid: #ecebe7;
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #161615; --surface: #1f1f1d; --text: #ececea; --muted: #9d9d97;
-    --border: #33332f; --accent: #7aa2f7; --accent-text: #10131a;
-    --ok: #5cc48a; --error: #f97066; --warn: #e3b341; --code: #262623;
+    --bg: #131312; --sidebar: #181817; --surface: #1c1c1b; --hover: #262624;
+    --text: #f4f4f2; --text-2: #c3c2b7; --muted: #8f8e88;
+    --border: #2b2b29; --border-strong: #3a3a37;
+    --accent: #8b8cf8; --accent-soft: #23233a; --accent-text: #111122;
+    --ok: #4ade80; --ok-soft: #14271c; --error: #f97066; --error-soft: #2d1715;
+    --warn: #fbbf24; --warn-soft: #2b2312; --code: #222220;
+    --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --grid: #2a2a28;
+    --shadow: none;
     color-scheme: dark;
   }
 }
 * { box-sizing: border-box; }
+html, body { margin: 0; }
 body {
-  margin: 0; background: var(--bg); color: var(--text);
-  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--bg); color: var(--text);
+  font: 15px/1.5 "Jost", system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
-header {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px;
-  padding: 12px 24px; background: var(--surface); border-bottom: 1px solid var(--border);
+.icon { width: 18px; height: 18px; flex: none; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* Frame */
+.app { display: grid; grid-template-columns: 248px 1fr; min-height: 100vh; }
+.sidebar {
+  position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column;
+  background: var(--sidebar); border-right: 1px solid var(--border); padding: 16px 12px;
 }
-header .brand { font-weight: 700; margin-right: 8px; }
-header nav { display: flex; flex-wrap: wrap; gap: 4px 16px; flex: 1; }
-header nav a { color: var(--muted); text-decoration: none; }
-header nav a.active, header nav a:hover { color: var(--text); }
-header form { margin: 0; }
-main { max-width: 1100px; margin: 0 auto; padding: 24px; }
-h1 { font-size: 1.5rem; margin: 0 0 16px; }
-h2 { font-size: 1.15rem; margin: 28px 0 12px; }
-a { color: var(--accent); }
-table { width: 100%; border-collapse: collapse; background: var(--surface);
-  border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
-th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; }
-tr:last-child td { border-bottom: none; }
-td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.table-wrap { overflow-x: auto; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px;
+  font-weight: 600; font-size: 1.2rem; color: var(--text); letter-spacing: -0.01em; }
+.brand .mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px;
+  background: var(--accent); color: var(--accent-text); }
+.brand .mark .icon { width: 17px; height: 17px; }
+.sidebar nav { display: grid; gap: 2px; }
+.sidebar .section { margin: 18px 10px 6px; font-size: 0.75rem; font-weight: 500;
+  color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.sidebar nav a {
+  display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px;
+  color: var(--text-2); border: 1px solid transparent; font-weight: 450;
+}
+.sidebar nav a:hover { background: var(--hover); color: var(--text); text-decoration: none; }
+.sidebar nav a.active { background: var(--accent-soft); color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.sidebar nav a.active .icon { color: var(--accent); }
+.sidebar .foot { margin-top: auto; display: flex; align-items: center; gap: 8px;
+  padding: 12px 8px 0; border-top: 1px solid var(--border); color: var(--text-2); font-size: 0.9rem; }
+.sidebar .foot form { margin-left: auto; }
+.icon-button { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--text-2); cursor: pointer; }
+.icon-button:hover { background: var(--hover); color: var(--text); }
+.topbar { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 32px;
+  border-bottom: 1px solid var(--border); color: var(--muted); font-size: 0.95rem; }
+.topbar a { color: var(--muted); display: inline-flex; }
+.topbar a:hover { color: var(--text); text-decoration: none; }
+.topbar .sep { color: var(--border-strong); }
+.topbar .here { color: var(--text); font-weight: 500; }
+main { padding: 28px 32px 48px; max-width: 1240px; }
+
+/* Type */
+h1 { font-size: 1.6rem; font-weight: 600; letter-spacing: -0.015em; margin: 0 0 20px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+h1 .sub { color: var(--muted); font-weight: 400; }
+h2 { font-size: 1.05rem; font-weight: 600; margin: 32px 0 12px; }
 .muted { color: var(--muted); }
-.ok { color: var(--ok); }
-.error { color: var(--error); }
-.warn { color: var(--warn); }
-p.error, p.notice, p.warn { padding: 10px 14px; border-radius: 6px; background: var(--surface);
-  border: 1px solid currentColor; white-space: pre-wrap; }
-p.notice { color: var(--ok); }
-.badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.8rem;
-  border: 1px solid currentColor; white-space: nowrap; }
-pre, code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.85rem; }
-pre { background: var(--code); padding: 12px; border-radius: 6px; overflow-x: auto; }
-form.stack { display: grid; gap: 12px; max-width: 640px; }
+.ok { color: var(--ok); } .error { color: var(--error); } .warn { color: var(--warn); }
+pre, code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.82rem; }
+code { background: var(--code); padding: 1px 5px; border-radius: 4px; }
+pre { background: var(--code); padding: 14px 16px; border-radius: 10px; overflow-x: auto; }
+pre code { background: none; padding: 0; }
+
+/* Messages */
+.callout { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 10px;
+  border: 1px solid; margin: 0 0 16px; white-space: pre-wrap; }
+.callout .icon { margin-top: 2px; }
+.callout.notice { color: var(--ok); background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
+.callout.error { color: var(--error); background: var(--error-soft); border-color: color-mix(in srgb, var(--error) 30%, transparent); }
+.callout.warn { color: var(--warn); background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
+.callout > div { color: var(--text); }
+
+/* Badges */
+.badge { display: inline-flex; align-items: center; gap: 6px; padding: 1px 9px; border-radius: 999px;
+  font-size: 0.8rem; font-weight: 500; white-space: nowrap; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text-2); }
+.badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.badge.plain::before { display: none; }
+.badge.ok { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
+.badge.error { color: var(--error); background: var(--error-soft); border-color: transparent; }
+.badge.warn { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
+
+/* Cards and tables */
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); }
+.card.pad { padding: 18px 20px; }
+.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; box-shadow: var(--shadow); }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 11px 16px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+th { font-size: 0.78rem; font-weight: 500; color: var(--muted); background: var(--surface); }
+tr:last-child td { border-bottom: none; }
+tbody tr:hover td { background: color-mix(in srgb, var(--hover) 55%, transparent); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.nowrap { white-space: nowrap; }
+td a { font-weight: 500; }
+
+/* Forms */
+form.stack { display: grid; gap: 14px; max-width: 680px; }
 form.inline { display: inline; }
-label { display: grid; gap: 4px; font-weight: 500; }
+label { display: grid; gap: 6px; font-weight: 500; font-size: 0.92rem; }
 label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
 input, select, textarea {
-  font: inherit; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--border);
-  background: var(--surface); color: var(--text); width: 100%;
+  font: inherit; font-weight: 400; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--text); width: 100%; box-shadow: var(--shadow);
 }
-input[type=checkbox] { width: auto; }
-textarea { min-height: 420px; line-height: 1.45;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.85rem; }
+input:focus, select:focus, textarea:focus { outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  outline-offset: 0; border-color: var(--accent); }
+input[type=checkbox] { width: auto; box-shadow: none; }
+textarea { min-height: 420px; line-height: 1.5;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.84rem; }
 button, .button {
-  font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--accent);
-  background: var(--accent); color: var(--accent-text); cursor: pointer; text-decoration: none;
-  display: inline-block;
+  font: inherit; font-weight: 500; display: inline-flex; align-items: center; gap: 8px;
+  padding: 8px 14px; border-radius: 8px; cursor: pointer; text-decoration: none;
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); box-shadow: var(--shadow);
 }
-button.secondary, .button.secondary { background: transparent; color: var(--accent); }
-button.danger { background: transparent; color: var(--error); border-color: var(--error); }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
-.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-bottom: 16px; }
-.filters label { flex: 1 1 140px; max-width: 220px; }
-td.nowrap { white-space: nowrap; }
-dl.fields { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+button:hover, .button:hover { background: var(--hover); text-decoration: none; }
+button.primary, .button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+button.primary:hover, .button.primary:hover { background: color-mix(in srgb, var(--accent) 88%, black); }
+button.danger { color: var(--error); }
+button .icon, .button .icon { width: 16px; height: 16px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 18px; }
+.toolbar label { flex: 1 1 150px; max-width: 220px; }
+.toolbar .spacer { flex: 1; }
+dl.fields { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 0; }
 dl.fields dt { color: var(--muted); }
 dl.fields dd { margin: 0; overflow-wrap: anywhere; }
-form.login { max-width: 340px; margin: 12vh auto 0; display: grid; gap: 14px; }
-iframe.pdf { width: 100%; height: 80vh; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
-@media (max-width: 640px) {
-  header, main { padding-left: 16px; padding-right: 16px; }
+details { margin: 10px 0; }
+details > summary { cursor: pointer; color: var(--text-2); font-weight: 500; padding: 4px 0; }
+details[open] > summary { margin-bottom: 10px; }
+iframe.pdf { width: 100%; height: 80vh; border: 1px solid var(--border); border-radius: 12px; background: #fff; }
+
+/* Login */
+.login-wrap { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+form.login { width: 100%; max-width: 360px; display: grid; gap: 16px; padding: 28px; }
+form.login .brand { padding: 0 0 6px; }
+
+/* Overview */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 24px; }
+.stat { padding: 16px 18px; }
+.stat .label { color: var(--text-2); font-size: 0.9rem; }
+.stat .value { font-size: 1.9rem; font-weight: 600; letter-spacing: -0.02em; margin-top: 2px; }
+.stat .value small { font-size: 0.95rem; font-weight: 500; color: var(--muted); margin-right: 4px; }
+.stat .hint { color: var(--muted); font-size: 0.85rem; }
+.overview { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 28px; align-items: start; }
+.overview aside h2:first-child, .overview > div > h2:first-child { margin-top: 0; }
+.chart-card { padding: 16px 18px 10px; margin-bottom: 16px; }
+.chart-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-bottom: 6px; }
+.chart-head strong { font-weight: 600; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--text-2); font-size: 0.85rem; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+svg.chart { width: 100%; height: auto; display: block; overflow: visible; }
+svg.chart text { fill: var(--muted); font-size: 11px; font-family: inherit; }
+svg.chart .gridline { stroke: var(--grid); stroke-width: 1; }
+svg.chart .bar { transition: opacity 0.1s; }
+svg.chart g.month:hover .bar { opacity: 0.8; }
+svg.chart .hit { fill: transparent; }
+.kv { display: grid; gap: 2px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.kv:last-child { border-bottom: none; }
+.kv .row { display: flex; justify-content: space-between; gap: 12px; }
+.kv .amount { font-weight: 600; font-size: 1.15rem; }
+.attention { display: grid; gap: 8px; }
+.attention a { color: inherit; }
+.all-clear { display: flex; align-items: center; gap: 8px; color: var(--text-2); }
+.all-clear .icon { color: var(--ok); }
+
+@media (max-width: 980px) {
+  .overview { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .app { grid-template-columns: 1fr; }
+  .sidebar { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center;
+    gap: 4px 8px; padding: 10px 12px; border-right: none; border-bottom: 1px solid var(--border); }
+  .brand { padding: 0 8px 0 0; }
+  .sidebar nav { display: flex; flex-wrap: nowrap; overflow-x: auto; flex: 1 1 100%; order: 3; }
+  .sidebar nav a { white-space: nowrap; }
+  .sidebar .section { display: none; }
+  .sidebar .foot { margin: 0 0 0 auto; padding: 0; border: none; }
+  .sidebar .foot .who { display: none; }
+  .topbar, main { padding-left: 16px; padding-right: 16px; }
   dl.fields { grid-template-columns: 1fr; }
 }
 "#;
@@ -102,26 +245,69 @@ fn head(title: &str) -> Html {
         meta charset="utf-8";
         meta name="viewport" content="width=device-width, initial-scale=1";
         title { (title) " · invoicy" }
+        link rel="preload" href="/assets/jost.woff2" as="font" type="font/woff2" crossorigin;
         style { (Html::from_already_escaped(CSS.to_string())) }
     }
 }
 
-/// A dashboard page: navigation (with `active` highlighted) around `body`.
+fn brand() -> Html {
+    html! {
+        div.brand { span.mark { (icon("invoices")) } "invoicy" }
+    }
+}
+
+/// The navigation entry `active` belongs to: `(label, path)`.
+fn section_of(active: &str) -> Option<(&'static str, &'static str)> {
+    NAV.iter()
+        .flat_map(|(_, items)| items.iter())
+        .find(|(path, _, _)| *path == active)
+        .map(|(path, label, _)| (*label, *path))
+}
+
+/// A dashboard page: the sidebar (with `active` highlighted), a breadcrumb
+/// (Home / section / `title`), and `body`.
 pub fn page(title: &str, active: &str, body: Html) -> Html {
+    let section = section_of(active);
     html! {
         (head(title))
-        header {
-            span.brand { "invoicy" }
-            nav {
-                @for (path, label) in NAV {
-                    a href=(path) class=[(*path == active).then_some("active")] { (label) }
+        div.app {
+            aside.sidebar {
+                a href="/" style="text-decoration: none" { (brand()) }
+                nav {
+                    @for (heading, items) in NAV {
+                        @if !heading.is_empty() { div.section { (heading) } }
+                        @for (path, label, name) in *items {
+                            a href=(path) class=[(*path == active).then_some("active")] {
+                                (icon(name)) (label)
+                            }
+                        }
+                    }
+                }
+                div.foot {
+                    (icon("user"))
+                    span.who { "Signed in" }
+                    form method="post" action="/logout" {
+                        button.icon-button title="Log out" aria-label="Log out" { (icon("logout")) }
+                    }
                 }
             }
-            form method="post" action="/logout" {
-                button.secondary { "Log out" }
+            div {
+                div.topbar {
+                    a href="/" aria-label="Home" { (icon("home")) }
+                    @if let Some((label, path)) = section {
+                        span.sep { "/" }
+                        @if label == title {
+                            span.here { (label) }
+                        } @else {
+                            a href=(path) { (label) }
+                            span.sep { "/" }
+                            span.here { (title) }
+                        }
+                    }
+                }
+                main { (body) }
             }
         }
-        main { (body) }
     }
 }
 
@@ -129,7 +315,15 @@ pub fn page(title: &str, active: &str, body: Html) -> Html {
 pub fn bare(title: &str, body: Html) -> Html {
     html! {
         (head(title))
-        main { (body) }
+        div.login-wrap { div { (body) } }
+    }
+}
+
+/// The login form's frame.
+pub fn login_card(body: Html) -> Html {
+    html! {
+        (brand())
+        (body)
     }
 }
 
@@ -144,9 +338,17 @@ pub struct Flash {
 impl Flash {
     pub fn render(&self) -> Html {
         html! {
-            @if let Some(notice) = &self.notice { p.notice { (notice) } }
-            @if let Some(error) = &self.error { p.error { (error) } }
+            @if let Some(notice) = &self.notice { (callout("notice", html! { (notice) })) }
+            @if let Some(error) = &self.error { (callout("error", html! { (error) })) }
         }
+    }
+}
+
+/// A highlighted message: `kind` is `notice`, `warn` or `error`.
+pub fn callout(kind: &str, body: Html) -> Html {
+    let name = if kind == "notice" { "check" } else { "alert" };
+    html! {
+        div class={ "callout " (kind) } { (icon(name)) div { (body) } }
     }
 }
 
