@@ -1,13 +1,12 @@
 use std::path::{Path, PathBuf};
 
-use afip::Environment;
+use invoicy::afip_invoice;
+use invoicy::emisor::EmisorProfile;
+use invoicy::invoice;
 use schema::InvoiceConfig;
 use toml::Value;
 
 use super::afip::resolve_home;
-use crate::afip_invoice;
-use crate::emisor::EmisorProfile;
-use crate::overrides;
 
 type BoxError = Box<dyn std::error::Error>;
 
@@ -45,18 +44,7 @@ pub fn generate(
         .unwrap_or_else(|| default_output_dir(&home));
     let home = home.as_path();
 
-    // Extract format for schema-aware overrides
-    let format = config_value
-        .get("format")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
-
-    // Apply overrides
-    for override_str in &override_args {
-        overrides::apply(&mut config_value, override_str, format.as_deref())?;
-    }
-
-    let mut config: InvoiceConfig = config_value.try_into()?;
+    let mut config = invoice::build(config_value, &override_args)?;
 
     // Everything that can fail locally happens before AFIP issues anything.
     let template_content = template.map(std::fs::read_to_string).transpose()?;
@@ -66,34 +54,30 @@ pub fn generate(
 
     // afip_c invoices are drafts: authorizing fills in the emisor, número,
     // fecha and CAE. Each run issues a new comprobante.
-    let mut summary = Vec::new();
-    if let InvoiceConfig::AfipC(inv) = &mut config {
-        let profile = EmisorProfile::load(home)?;
-        if dry_run {
-            afip_invoice::check(&profile, home, inv)?;
-            let environment = match profile.environment {
-                Environment::Homologacion => "homologación (testing)",
-                Environment::Produccion => "PRODUCCIÓN (would be a real invoice)",
-            };
-            summary.push(format!(
-                "Issuer:      {} (CUIT {}), {environment}",
-                profile.razon_social, profile.cuit
-            ));
-            summary.push(format!(
-                "Number:      {}-{} (next free one; AFIP assigns it when issuing)",
-                inv.comprobante.punto_de_venta, inv.comprobante.numero
-            ));
-            summary.push(format!(
-                "Dates:       issued {}, payment due {}",
-                inv.comprobante.fecha_emision, inv.comprobante.fecha_vencimiento
-            ));
-            summary.push(format!("Total:       ${:.2}", inv.totales.total));
-        } else {
-            afip_invoice::authorize(&profile, home, inv)?;
+    let summary = if dry_run {
+        invoice::check(&mut config, home)?
+    } else {
+        if let InvoiceConfig::AfipC(inv) = &mut config {
+            let profile = EmisorProfile::load(home)?;
+            let request = afip_invoice::Request::new(&profile, home, inv)?;
+            println!("Solicitando CAE a WSFE (total ${:.2})…", inv.totales.total);
+            request.send(inv)?;
+            if inv.qr.is_empty() {
+                // Don't fail: the CAE is issued and the invoice must still be written.
+                eprintln!("⚠ no se pudo generar el código QR con los datos devueltos por AFIP");
+            }
+            println!(
+                "✔ CAE {} (vto {}) — comprobante {}-{}",
+                inv.cae.numero,
+                inv.cae.vencimiento,
+                inv.comprobante.punto_de_venta,
+                inv.comprobante.numero
+            );
         }
-    }
+        Vec::new()
+    };
 
-    let stem = unique_stem(&output_dir, &format!("invoice-{}", config.invoice_number()));
+    let stem = unique_stem(&output_dir, &invoice::file_stem(&config));
 
     if dry_run {
         renderer::render(&config, template_content.as_deref())?;
@@ -111,7 +95,7 @@ pub fn generate(
     // The TOML is the invoice's record: write it before rendering so a
     // failed render never loses an issued CAE.
     let toml_path = output_dir.join(format!("{stem}.toml"));
-    std::fs::write(&toml_path, toml::to_string_pretty(&config)?)?;
+    std::fs::write(&toml_path, invoice::record(&config)?)?;
     println!("Generated: {}", toml_path.display());
 
     let pdf_bytes = renderer::render(&config, template_content.as_deref())?;
