@@ -8,6 +8,8 @@ use rusqlite::{Connection, params};
 pub enum Actor {
     /// The user, on the dashboard.
     Dashboard,
+    /// A request authenticated with the named API token.
+    Token(String),
     /// `invoicy-server import`.
     Import,
 }
@@ -16,6 +18,7 @@ impl Actor {
     pub fn label(&self) -> String {
         match self {
             Actor::Dashboard => "dashboard".into(),
+            Actor::Token(name) => format!("token:{name}"),
             Actor::Import => "import".into(),
         }
     }

@@ -8,6 +8,7 @@ const NAV: &[(&str, &str)] = &[
     ("/invoices", "Invoices"),
     ("/drafts", "Drafts"),
     ("/profiles", "Profiles"),
+    ("/tokens", "Tokens"),
     ("/activity", "Activity"),
 ];
 

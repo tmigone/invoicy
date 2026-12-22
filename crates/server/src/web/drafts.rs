@@ -346,6 +346,7 @@ async fn run(
         draft: Some(draft.name.clone()),
         toml: draft.toml.clone(),
         set: overrides(&form.set),
+        idempotency_key: None,
     };
     let actor = Actor::Dashboard;
     match form.action.as_str() {

@@ -121,7 +121,7 @@ pub fn completeness(profile: &Profile, toml: &str) -> Option<String> {
     };
     invoicy::invoice::build(value, &[])
         .err()
-        .map(|e| e.to_string())
+        .map(|e| e.to_string().trim().to_string())
 }
 
 /// A starting point for a new draft of `format`.

@@ -210,6 +210,17 @@ pub fn number_taken(conn: &Connection, profile_id: i64, number: &str) -> Result<
         .is_some())
 }
 
+/// The invoice a request with idempotency key `key` created, if any.
+pub fn by_idempotency_key(conn: &Connection, key: &str) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM invoices WHERE idempotency_key = ?1",
+            [key],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
 /// An issued invoice, as it was recorded elsewhere (e.g. by the CLI).
 pub struct Recorded<'a> {
     pub profile_id: i64,

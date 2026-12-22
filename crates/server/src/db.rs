@@ -68,6 +68,19 @@ const MIGRATIONS: &[&str] = &[
         updated_at TEXT NOT NULL,
         UNIQUE (profile_id, name)
     );",
+    // 5: API tokens, and the idempotency key of the API request that
+    // created an invoice.
+    "CREATE TABLE api_tokens (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE,
+        token_hash TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        last_used_at TEXT,
+        revoked_at TEXT
+    );
+    ALTER TABLE invoices ADD COLUMN idempotency_key TEXT;
+    CREATE UNIQUE INDEX invoices_idempotency ON invoices (idempotency_key)
+        WHERE idempotency_key IS NOT NULL;",
 ];
 
 /// A shared connection. Every query is short, and there is one user: a single

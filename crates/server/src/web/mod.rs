@@ -4,6 +4,7 @@ mod drafts;
 mod invoices;
 pub mod layout;
 mod profiles;
+mod tokens;
 
 use axum::Router;
 use axum::extract::State;
@@ -21,6 +22,7 @@ pub fn routes() -> Router<AppState> {
         .merge(drafts::routes())
         .merge(invoices::routes())
         .merge(profiles::routes())
+        .merge(tokens::routes())
 }
 
 async fn activity_page(_: User, State(state): State<AppState>) -> PageResult<Html> {

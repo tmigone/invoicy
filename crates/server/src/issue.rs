@@ -28,6 +28,9 @@ pub struct Request {
     pub toml: String,
     /// `KEY=VALUE` overrides, as in `invoicy generate --set`.
     pub set: Vec<String>,
+    /// The client's key for this request: a request with a key that was
+    /// already used issues nothing ([`Error::Replayed`]).
+    pub idempotency_key: Option<String>,
 }
 
 #[derive(Debug)]
@@ -42,6 +45,11 @@ pub enum Error {
         invoice_id: i64,
         message: String,
     },
+    /// The request's idempotency key was already used, for this invoice.
+    /// Nothing new was issued.
+    Replayed {
+        invoice_id: i64,
+    },
     Internal(anyhow::Error),
 }
 
@@ -50,6 +58,12 @@ impl std::fmt::Display for Error {
         match self {
             Error::Invalid(message) | Error::Duplicate(message) => f.write_str(message),
             Error::Rejected { message, .. } => write!(f, "AFIP rejected the invoice: {message}"),
+            Error::Replayed { invoice_id } => {
+                write!(
+                    f,
+                    "already requested with this idempotency key: invoice {invoice_id}"
+                )
+            }
             Error::Internal(error) => write!(f, "{error:#}"),
         }
     }
@@ -79,11 +93,15 @@ pub struct Issued {
     pub warning: Option<String>,
 }
 
+/// An [`Error::Invalid`] from any error (TOML errors end in a newline).
+fn invalid(error: impl std::fmt::Display) -> Error {
+    Error::Invalid(error.to_string().trim().to_string())
+}
+
 /// Build the invoice the request describes.
 fn build(request: &Request) -> Result<InvoiceConfig, Error> {
-    let value = drafts::prepare(&request.profile, &request.toml)
-        .map_err(|e| Error::Invalid(e.to_string()))?;
-    invoice::build(value, &request.set).map_err(|e| Error::Invalid(e.to_string()))
+    let value = drafts::prepare(&request.profile, &request.toml).map_err(invalid)?;
+    invoice::build(value, &request.set).map_err(invalid)
 }
 
 fn duplicate_check(db: &Db, profile: &Profile, config: &InvoiceConfig) -> Result<(), Error> {
@@ -110,8 +128,7 @@ pub async fn dry_run(state: &AppState, actor: &Actor, request: Request) -> Resul
         let lock = state.afip_locks.get(&slug);
         let _guard = lock.lock().await;
         tokio::task::spawn_blocking(move || {
-            let mut summary =
-                invoice::check(&mut config, &home).map_err(|e| Error::Invalid(e.to_string()))?;
+            let mut summary = invoice::check(&mut config, &home).map_err(invalid)?;
             if let InvoiceConfig::Generic(_) = &config {
                 let facts = Facts::from_record(
                     &invoice::record(&config).map_err(|e| anyhow::anyhow!("{e}"))?,
@@ -153,7 +170,12 @@ pub async fn issue(state: &AppState, actor: &Actor, request: Request) -> Result<
         let config = build(&request)?;
         let lock = state.afip_locks.get(&slug);
         let _guard = lock.lock().await;
-        // Under the lock: no other request can take this number meanwhile.
+        // Under the lock: no other request can take this key or number meanwhile.
+        if let Some(key) = &request.idempotency_key
+            && let Some(invoice_id) = invoices::by_idempotency_key(&state.db.conn(), key)?
+        {
+            return Err(Error::Replayed { invoice_id });
+        }
         duplicate_check(&state.db, &request.profile, &config)?;
         let db = state.db.clone();
         let data_dir = state.config.data_dir.clone();
@@ -177,6 +199,10 @@ pub async fn issue(state: &AppState, actor: &Actor, request: Request) -> Result<
             if let Some(warning) = &issued.warning {
                 activity::log(&conn, actor, "render", Some(&slug), false, warning);
             }
+        }
+        Err(Error::Replayed { invoice_id }) => {
+            let detail = format!("idempotency key already used: invoice {invoice_id}");
+            activity::log(&conn, actor, "replay", Some(&slug), true, &detail);
         }
         Err(e) => activity::log(&conn, actor, "issue", Some(&slug), false, &e.to_string()),
     }
@@ -204,11 +230,8 @@ fn issue_blocking(
                     profile.slug
                 )));
             }
-            let emisor = profile
-                .emisor(data_dir)
-                .map_err(|e| Error::Invalid(e.to_string()))?;
-            let request = afip_invoice::Request::new(&emisor, &home, inv)
-                .map_err(|e| Error::Invalid(e.to_string()))?;
+            let emisor = profile.emisor(data_dir).map_err(invalid)?;
+            let request = afip_invoice::Request::new(&emisor, &home, inv).map_err(invalid)?;
             Some(request)
         }
         InvoiceConfig::Generic(_) => None,
@@ -218,9 +241,16 @@ fn issue_blocking(
         let conn = db.conn();
         let now = db::now();
         conn.execute(
-            "INSERT INTO invoices (profile_id, status, draft, source, created_at, updated_at)
-             VALUES (?1, 'pending', ?2, ?3, ?4, ?4)",
-            params![profile.id, request.draft, actor.label(), now],
+            "INSERT INTO invoices (profile_id, status, draft, source, idempotency_key,
+                 created_at, updated_at)
+             VALUES (?1, 'pending', ?2, ?3, ?4, ?5, ?5)",
+            params![
+                profile.id,
+                request.draft,
+                actor.label(),
+                request.idempotency_key,
+                now
+            ],
         )?;
         conn.last_insert_rowid()
     };
@@ -317,6 +347,7 @@ mod tests {
             draft: Some("monthly".into()),
             toml: drafts::template(profiles::Format::Generic).into(),
             set: set.iter().map(|s| s.to_string()).collect(),
+            idempotency_key: None,
         }
     }
 
@@ -377,6 +408,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_idempotency_key_issues_once() {
+        let state = state();
+        let profile = generic_profile(&state);
+        let keyed = |number: &str| Request {
+            idempotency_key: Some("key-1".into()),
+            ..request(&profile, &[&format!("invoice.number={number}")])
+        };
+        let first = issue(&state, &Actor::Dashboard, keyed("1")).await.unwrap();
+        // A retry, even with a different number, returns the first invoice.
+        match issue(&state, &Actor::Dashboard, keyed("2")).await {
+            Err(Error::Replayed { invoice_id }) => assert_eq!(invoice_id, first.invoice_id),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            invoices::list(&state.db.conn(), &Default::default())
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[tokio::test]
     async fn invalid_drafts_issue_nothing() {
         let state = state();
         let profile = generic_profile(&state);
@@ -407,6 +460,7 @@ mod tests {
             draft: None,
             toml: drafts::template(profiles::Format::AfipC).into(),
             set: vec![],
+            idempotency_key: None,
         };
         // The AFIP client can't be built without the certificate: nothing is
         // recorded, nothing reaches AFIP.

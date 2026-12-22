@@ -36,6 +36,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/", get(|| async { Redirect::to("/invoices") }))
         .merge(crate::auth::routes())
+        .merge(crate::api::routes())
         .merge(web::routes())
         .with_state(state)
 }

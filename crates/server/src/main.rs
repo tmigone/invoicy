@@ -2,6 +2,7 @@
 //! invoices, and serves a dashboard and an HTTP API. See docs/server.md.
 
 mod activity;
+mod api;
 mod app;
 mod auth;
 mod config;
@@ -11,6 +12,7 @@ mod import;
 mod invoices;
 mod issue;
 mod profiles;
+mod tokens;
 mod web;
 
 use std::path::PathBuf;
