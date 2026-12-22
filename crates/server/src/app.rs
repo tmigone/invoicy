@@ -1,0 +1,72 @@
+//! Shared state, the router and error responses.
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Redirect, Response};
+use axum::routing::get;
+
+use crate::auth::LoginLimiter;
+use crate::config::Config;
+use crate::db::Db;
+use crate::web;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub db: Db,
+    pub config: Arc<Config>,
+    pub login_limiter: Arc<LoginLimiter>,
+}
+
+impl AppState {
+    pub fn new(db: Db, config: Config) -> Self {
+        Self {
+            db,
+            config: Arc::new(config),
+            login_limiter: Arc::new(LoginLimiter::default()),
+        }
+    }
+}
+
+pub fn router(state: AppState) -> Router {
+    Router::new()
+        .route("/", get(|| async { Redirect::to("/activity") }))
+        .merge(crate::auth::routes())
+        .merge(web::routes())
+        .with_state(state)
+}
+
+/// An error page: a status and a message for the user.
+#[derive(Debug)]
+pub struct AppError {
+    pub status: StatusCode,
+    pub message: String,
+}
+
+impl<E: Into<anyhow::Error>> From<E> for AppError {
+    fn from(error: E) -> Self {
+        let error = error.into();
+        eprintln!("error: {error:#}");
+        Self {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!("{error:#}"),
+        }
+    }
+}
+
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        let page = web::layout::bare(
+            "Error",
+            maud::html! {
+                h1 { (self.status) }
+                p.error { (self.message) }
+                p { a href="/" { "Back to the dashboard" } }
+            },
+        );
+        (self.status, page).into_response()
+    }
+}
+
+pub type PageResult<T = Response> = Result<T, AppError>;

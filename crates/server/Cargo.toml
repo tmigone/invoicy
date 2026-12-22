@@ -1,0 +1,35 @@
+[package]
+name = "invoicy-server"
+description = "Dashboard and HTTP API that keep invoicy's profiles, drafts and invoices, and issue them"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+# The invoice pipeline, shared with the CLI
+invoicy = { path = "../invoicy" }
+
+# Web
+axum = { version = "0.8", features = ["form", "query", "multipart"] }
+axum-extra = { version = "0.12", features = ["cookie"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync"] }
+maud = { version = "0.28", features = ["axum"] }
+
+# Storage
+rusqlite = { version = "0.44", features = ["bundled"] }
+
+# Config, (de)serialization
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+chrono = "0.4"
+
+# Sessions and tokens
+rand = "0.9"
+sha2 = "0.10"
+hex = "0.4"
+subtle = "2"
+
+anyhow = "1"
+time = "0.3"
