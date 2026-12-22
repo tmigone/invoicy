@@ -12,7 +12,7 @@ A CLI tool for generating PDF invoices from TOML configuration files using Typst
 - Each invoice is written as a PDF plus a TOML record with every field, including the ones filled in automatically
 - Override config values via CLI (`--set key=value`)
 - Customizable templates via Typst
-- Single binary: templates and assets are built in; fonts come from the system (see [Fonts](#fonts))
+- Single binary: templates, assets and a Helvetica-compatible fallback font are built in (see [Fonts](#fonts))
 
 ## Installation
 
@@ -178,4 +178,4 @@ Files available to `image()`: `arca.jpeg` (the ARCA logo) and, for an authorized
 
 ## Fonts
 
-Fonts are not built in: invoicy loads the fonts installed on the system. The built-in templates use `Helvetica Neue` (`afip_c`) and `Helvetica` (`generic`), which ship with macOS. On Linux or Windows, Typst falls back to another installed font, so the PDF looks different.
+invoicy loads the fonts installed on the system. The built-in templates use `Helvetica Neue` (`afip_c`) and `Helvetica` (`generic`), which ship with macOS. Where they aren't installed (Linux, Windows, containers), invoicy uses its built-in TeX Gyre Heros, a metric-compatible Helvetica clone, so the PDF looks the same. Custom templates can use any installed font, or `TeX Gyre Heros` anywhere.
