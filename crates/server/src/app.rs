@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use axum::Router;
+use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
@@ -35,10 +36,19 @@ impl AppState {
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/", get(|| async { Redirect::to("/invoices") }))
+        // For uptime monitors: up, and the database answers.
+        .route("/healthz", get(healthz))
         .merge(crate::auth::routes())
         .merge(crate::api::routes())
         .merge(web::routes())
         .with_state(state)
+}
+
+async fn healthz(State(state): State<AppState>) -> (StatusCode, &'static str) {
+    match state.db.conn().query_row("SELECT 1", [], |_| Ok(())) {
+        Ok(()) => (StatusCode::OK, "ok"),
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, "database unavailable"),
+    }
 }
 
 /// An error page: a status and a message for the user.

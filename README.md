@@ -13,6 +13,7 @@ A CLI tool for generating PDF invoices from TOML configuration files using Typst
 - Override config values via CLI (`--set key=value`)
 - Customizable templates via Typst
 - Single binary: templates, assets and a Helvetica-compatible fallback font are built in (see [Fonts](#fonts))
+- Optional server, [`invoicy-server`](docs/server.md): keeps profiles, drafts and issued invoices in one place, with a web dashboard and an HTTP API for AI agents
 
 ## Installation
 
@@ -165,6 +166,10 @@ Each item's subtotal is `cantidad × precio_unitario`, rounded to cents, and the
 Issuing `afip_c` invoices needs a one-time setup: a Web Services punto de venta in ARCA, your issuer profile, and a certificate authorized for AFIP's `wsfe` service. The full walkthrough is in [docs/afip-setup.md](docs/afip-setup.md).
 
 In short, all AFIP commands (and `generate` for `afip_c`) use a home directory (`--home`, else `$AFIP_HOME`, else `~/invoicy`) that holds `emisor.toml`, the certificate and the login cache. **The home decides the environment** (homologación or producción): keep one per environment.
+
+## Server
+
+`invoicy-server` is an optional companion: it keeps your profiles (issuers), drafts and every issued invoice, issues invoices with the same code as the CLI, and offers a web dashboard plus an HTTP API, so an AI agent can issue invoices without holding certificates or files. `invoicy-server import` brings in your existing homes, output directories and drafts. See [docs/server.md](docs/server.md).
 
 ## Custom templates
 
