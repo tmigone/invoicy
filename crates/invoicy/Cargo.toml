@@ -13,6 +13,8 @@ clap = { version = "4", features = ["derive"] }
 # Config parsing
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
+# Field paths in parse errors (invoice.number, items[0].rate)
+serde_path_to_error = "0.1"
 
 # Invoice dates (defaults, validation)
 chrono = "0.4"

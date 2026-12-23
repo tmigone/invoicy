@@ -27,7 +27,115 @@ pub fn build(mut value: Value, override_args: &[String]) -> Result<InvoiceConfig
         overrides::apply(&mut value, override_str, format.as_deref())?;
     }
 
-    Ok(value.try_into()?)
+    parse(value)
+}
+
+/// Parse a draft into the invoice its `format` names. Errors name the full
+/// path of the field (`invoice.number`, `items[0].rate`), which parsing
+/// `InvoiceConfig` directly can't: serde loses the path inside its tagged
+/// enum.
+fn parse(mut value: Value) -> Result<InvoiceConfig, BoxError> {
+    let format = value.as_table_mut().and_then(|root| root.remove("format"));
+    match format.as_ref().map(|f| f.as_str()) {
+        Some(Some("generic")) => Ok(InvoiceConfig::Generic(typed(value)?)),
+        Some(Some("afip_c")) => Ok(InvoiceConfig::AfipC(typed(value)?)),
+        Some(Some(other)) => {
+            Err(format!("unknown format `{other}`, expected `generic` or `afip_c`").into())
+        }
+        Some(None) => Err("`format` must be a string".into()),
+        None => Err("missing field `format`".into()),
+    }
+}
+
+fn typed<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, BoxError> {
+    serde_path_to_error::deserialize(value).map_err(|e| {
+        let path = e.path().to_string();
+        let message = e.inner().to_string();
+        // The first line: toml adds its own, partial location after it.
+        let message = message.lines().next().unwrap_or_default().trim();
+        if path == "." {
+            return message.to_string().into();
+        }
+        // serde names a missing field without its parents.
+        match message
+            .strip_prefix("missing field `")
+            .and_then(|rest| rest.strip_suffix('`'))
+        {
+            Some(field) => format!("missing field `{path}.{field}`").into(),
+            None => format!("{path}: {message}").into(),
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn draft(src: &str) -> Value {
+        toml::from_str(src).unwrap()
+    }
+
+    const GENERIC: &str = r#"
+        format = "generic"
+        [company]
+        name = "A"
+        address = ""
+        address2 = ""
+        city_state_zip = ""
+        country = ""
+        [client]
+        name = "B"
+        address = ""
+        address2 = ""
+        city_state_zip = ""
+        country = ""
+        [invoice]
+        date = "Dec 1 2026"
+        due_date = "Dec 15 2026"
+        currency = "USD"
+        [[items]]
+        description = "x"
+        rate = 1.0
+    "#;
+
+    #[test]
+    fn errors_name_the_full_path() {
+        let err = build(draft(GENERIC), &[]).unwrap_err().to_string();
+        assert_eq!(err, "missing field `invoice.number`");
+
+        let set = [
+            "invoice.number=1".to_string(),
+            "items[0].rate=abc".to_string(),
+        ];
+        let err = build(draft(GENERIC), &set).unwrap_err().to_string();
+        assert!(err.starts_with("items[0].rate: invalid type"), "{err}");
+
+        let ok = build(draft(GENERIC), &set[..1]).unwrap();
+        assert_eq!(ok.invoice_number(), "1");
+    }
+
+    #[test]
+    fn the_format_picks_the_invoice() {
+        let err = build(draft("format = \"nope\""), &[])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("unknown format `nope`"), "{err}");
+        let err = build(draft("x = 1"), &[]).unwrap_err().to_string();
+        assert_eq!(err, "missing field `format`");
+
+        // afip_c rejects unknown keys, now with their path.
+        let afip = r#"
+            format = "afip_c"
+            [receptor]
+            condicion_venta = "Contado"
+            typo = 1
+        "#;
+        let err = build(draft(afip), &[]).unwrap_err().to_string();
+        assert!(
+            err.starts_with("receptor.typo") || err.contains("`typo`"),
+            "{err}"
+        );
+    }
 }
 
 /// Every check issuing would run, without issuing: for `afip_c`, load the
