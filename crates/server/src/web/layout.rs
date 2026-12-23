@@ -6,28 +6,14 @@ use serde::Deserialize;
 
 use super::icons::icon;
 
-/// A navigation entry: `(path, label, icon)`.
-type NavItem = (&'static str, &'static str, &'static str);
-
-/// Navigation: `(section, entries)`, in order. The first section has no
-/// heading.
-const NAV: &[(&str, &[NavItem])] = &[
-    (
-        "",
-        &[
-            ("/", "Overview", "overview"),
-            ("/invoices", "Invoices", "invoices"),
-            ("/drafts", "Drafts", "drafts"),
-        ],
-    ),
-    (
-        "Setup",
-        &[
-            ("/profiles", "Profiles", "profiles"),
-            ("/tokens", "API tokens", "tokens"),
-        ],
-    ),
-    ("Monitor", &[("/activity", "Activity", "activity")]),
+/// Navigation, in order: `(path, label, icon)`.
+const NAV: &[(&str, &str, &str)] = &[
+    ("/", "Overview", "overview"),
+    ("/invoices", "Invoices", "invoices"),
+    ("/drafts", "Drafts", "drafts"),
+    ("/profiles", "Profiles", "profiles"),
+    ("/tokens", "API tokens", "tokens"),
+    ("/activity", "Activity", "activity"),
 ];
 
 const CSS: &str = r#"
@@ -83,8 +69,6 @@ a:hover { text-decoration: underline; }
   background: var(--accent); color: var(--accent-text); }
 .brand .mark .icon { width: 17px; height: 17px; }
 .sidebar nav { display: grid; gap: 2px; }
-.sidebar .section { margin: 18px 10px 6px; font-size: 0.75rem; font-weight: 500;
-  color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
 .sidebar nav a {
   display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px;
   color: var(--text-2); border: 1px solid transparent; font-weight: 450;
@@ -206,7 +190,7 @@ form.login .brand { padding: 0 0 6px; }
 .stat .value { font-size: 1.9rem; font-weight: 600; letter-spacing: -0.02em; margin-top: 2px; }
 .stat .value small { font-size: 0.95rem; font-weight: 500; color: var(--muted); margin-right: 4px; }
 .stat .hint { color: var(--muted); font-size: 0.85rem; }
-.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 16px; }
+.charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); gap: 16px; }
 .chart-card { padding: 16px 18px 10px; }
 .chart-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-bottom: 6px; }
 .chart-head strong { font-weight: 600; }
@@ -231,8 +215,7 @@ svg.chart .hit { fill: transparent; }
   .brand { padding: 0 8px 0 0; }
   .sidebar nav { display: flex; flex-wrap: nowrap; overflow-x: auto; flex: 1 1 100%; order: 3; }
   .sidebar nav a { white-space: nowrap; }
-  .sidebar .section { display: none; }
-  .sidebar .foot { margin: 0 0 0 auto; padding: 0; border: none; }
+    .sidebar .foot { margin: 0 0 0 auto; padding: 0; border: none; }
   .sidebar .foot .who { display: none; }
   .topbar, main { padding-left: 16px; padding-right: 16px; }
   dl.fields { grid-template-columns: 1fr; }
@@ -259,7 +242,6 @@ fn brand() -> Html {
 /// The navigation entry `active` belongs to: `(label, path)`.
 fn section_of(active: &str) -> Option<(&'static str, &'static str)> {
     NAV.iter()
-        .flat_map(|(_, items)| items.iter())
         .find(|(path, _, _)| *path == active)
         .map(|(path, label, _)| (*label, *path))
 }
@@ -274,12 +256,9 @@ pub fn page(title: &str, active: &str, body: Html) -> Html {
             aside.sidebar {
                 a href="/" style="text-decoration: none" { (brand()) }
                 nav {
-                    @for (heading, items) in NAV {
-                        @if !heading.is_empty() { div.section { (heading) } }
-                        @for (path, label, name) in *items {
-                            a href=(path) class=[(*path == active).then_some("active")] {
-                                (icon(name)) (label)
-                            }
+                    @for (path, label, name) in NAV {
+                        a href=(path) class=[(*path == active).then_some("active")] {
+                            (icon(name)) (label)
                         }
                     }
                 }

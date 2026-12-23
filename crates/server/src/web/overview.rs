@@ -232,25 +232,6 @@ fn chart(m: &Monthly) -> Html {
                     }
                 }
             }
-            details {
-                summary { "Show as table" }
-                div.table-wrap { table {
-                    thead { tr {
-                        th { "Month" }
-                        @for s in &m.series { th.num { (s.profile) } }
-                        @if multi { th.num { "Total" } }
-                    } }
-                    tbody {
-                        @for n in (0..MONTHS).rev() {
-                            tr {
-                                td { (m.months[n].format("%B %Y")) }
-                                @for s in &m.series { td.num { (invoices::money(s.values[n], &m.currency)) } }
-                                @if multi { td.num { (invoices::money(totals[n], &m.currency)) } }
-                            }
-                        }
-                    }
-                } }
-            }
         }
     }
 }
