@@ -103,6 +103,8 @@ Give the agent the server's URL and a token of its own (e.g. `INVOICY_URL`, `INV
 
 Profiles whose `environment` is `produccion` issue real, fiscally valid invoices.
 
+[`skills/invoicy-server`](../skills/invoicy-server/SKILL.md) packages this flow as a Claude skill, with a small script for the calls (`scripts/invoicy.sh`). Install it by copying the folder into your agent's skills directory (e.g. `~/.claude/skills/`).
+
 ## Dashboard
 
 - **Overview**: invoices issued, billed this year per currency, billing per month (last 12 months, per profile) and the latest invoices. Homologación invoices are left out of the numbers.
