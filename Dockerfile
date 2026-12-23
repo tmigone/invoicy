@@ -5,10 +5,14 @@
 #     -e INVOICY_USER=… -e INVOICY_PASSWORD=… invoicy-server
 
 FROM rust:1-bookworm AS build
+ARG TARGETPLATFORM
 WORKDIR /src
 COPY . .
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target \
+# Multi-platform builds run in parallel: the registry cache is shared but
+# locked (concurrent unpacking fails), and each platform has its own target
+# directory (their build outputs must not mix).
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/src/target,id=invoicy-target-$TARGETPLATFORM,sharing=locked \
     cargo build --release --locked -p invoicy-server \
     && cp target/release/invoicy-server /usr/local/bin/
 
