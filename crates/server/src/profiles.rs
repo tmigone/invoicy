@@ -304,9 +304,9 @@ pub(crate) mod tests {
 
     #[test]
     fn slugs_are_lowercase_names() {
-        assert!(check_slug("tomi").is_ok());
+        assert!(check_slug("ana").is_ok());
         assert!(check_slug("acme-2_b").is_ok());
-        for bad in ["", "Tomi", "a b", "../x", "ñ", &"a".repeat(41)] {
+        for bad in ["", "Ana", "a b", "../x", "ñ", &"a".repeat(41)] {
             assert!(check_slug(bad).is_err(), "{bad}");
         }
     }
@@ -316,7 +316,7 @@ pub(crate) mod tests {
         let db = Db::memory();
         let data = scratch("afip");
         let conn = db.conn();
-        let profile = create_afip(&conn, &data, "tomi", emisor()).unwrap();
+        let profile = create_afip(&conn, &data, "ana", emisor()).unwrap();
         assert_eq!(profile.format, Format::AfipC);
 
         let home = profile.home(&data);
@@ -326,7 +326,7 @@ pub(crate) mod tests {
         assert!(profile.display_name(&data).contains("homologación"));
 
         // The same name can't be taken twice.
-        assert!(create_afip(&conn, &data, "tomi", emisor()).is_err());
+        assert!(create_afip(&conn, &data, "ana", emisor()).is_err());
         std::fs::remove_dir_all(&data).unwrap();
     }
 
@@ -335,7 +335,7 @@ pub(crate) mod tests {
         let db = Db::memory();
         let data = scratch("moved");
         let conn = db.conn();
-        let profile = create_afip(&conn, &data, "luchi", emisor()).unwrap();
+        let profile = create_afip(&conn, &data, "carlos", emisor()).unwrap();
         let home = profile.home(&data);
         let mut moved = profile.emisor(&data).unwrap();
         moved.cert_path = "/old/place/invoicy.crt".into();

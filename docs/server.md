@@ -63,7 +63,7 @@ Every request needs `Authorization: Bearer <token>` (create tokens in the dashbo
 
 ```json
 {
-  "profile": "tomi",
+  "profile": "ana",
   "draft": "acme-monthly",
   "set": { "comprobante.periodo_desde": "01/12/2026", "comprobante.periodo_hasta": "31/12/2026" },
   "dry_run": false
@@ -89,7 +89,7 @@ curl -fsS https://invoicy.lan/api/invoices \
   -H "Authorization: Bearer $INVOICY_TOKEN" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H 'Content-Type: application/json' \
-  -d '{"profile": "tomi", "draft": "acme-monthly", "dry_run": true}'
+  -d '{"profile": "ana", "draft": "acme-monthly", "dry_run": true}'
 ```
 
 ### For an AI agent
@@ -128,7 +128,7 @@ Configuration is read from the environment:
 
 ```bash
 cargo build --release -p invoicy-server
-INVOICY_USER=tomi INVOICY_PASSWORD=… target/release/invoicy-server
+INVOICY_USER=admin INVOICY_PASSWORD=… target/release/invoicy-server
 ```
 
 After 5 failed logins in 15 minutes, logins are refused for a while.
@@ -140,7 +140,7 @@ The server holds production signing keys: keep it on a private network (e.g. beh
 ```bash
 docker build -t invoicy-server .
 docker run -d --name invoicy -p 8080:8080 -v invoicy-data:/data \
-  -e INVOICY_USER=tomi -e INVOICY_PASSWORD=… invoicy-server
+  -e INVOICY_USER=admin -e INVOICY_PASSWORD=… invoicy-server
 ```
 
 Or with Compose:
@@ -153,7 +153,7 @@ services:
     ports: ["8080:8080"]
     volumes: ["./data:/data"]
     environment:
-      INVOICY_USER: tomi
+      INVOICY_USER: admin
       INVOICY_PASSWORD: ${INVOICY_PASSWORD}
 ```
 
@@ -163,20 +163,20 @@ The image (`linux/amd64` and `linux/arm64`) is published on every `v*` tag. It r
 
 ```bash
 # afip_c: copies the home (emisor.toml, key, certificate, login cache) and loads the invoice history
-invoicy-server import --profile tomi --home home/tomi --history output/tomi
+invoicy-server import --profile ana --home home/ana --history output/ana
 
 # generic: the company comes from the most recent invoice
 invoicy-server import --profile acme --history output/invoicy
 
 # drafts, named after the file (home, output and [company] are dropped)
-invoicy-server import --profile tomi --draft drafts/acme-monthly.toml --draft drafts/other.toml
+invoicy-server import --profile ana --draft drafts/acme-monthly.toml --draft drafts/other.toml
 ```
 
 Every `invoice-*.toml` in `--history` becomes an issued invoice, with the PDF next to it when there is one. Importing into an existing profile only adds the invoices it doesn't have. `import` uses `INVOICY_DATA` like the server; with Docker, run it in the container with the CLI folders mounted:
 
 ```bash
 docker run --rm -v invoicy-data:/data -v "$PWD:/import:ro" invoicy-server \
-  import --profile tomi --home /import/home/tomi --history /import/output/tomi
+  import --profile ana --home /import/home/ana --history /import/output/ana
 ```
 
 The container runs as uid 1000, so the mounted files (the private key in particular) must be readable by it.

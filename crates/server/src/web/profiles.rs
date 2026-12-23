@@ -110,7 +110,7 @@ async fn new_page(_: User, Query(flash): Query<Flash>) -> Html {
             p.muted { "The name identifies the profile in the dashboard, the API and the data directory: lowercase letters, digits, - and _." }
             h2 { "AFIP Factura C" }
             form.stack method="post" action="/profiles/new/afip" {
-                label { "Name" input name="slug" required placeholder="tomi"; }
+                label { "Name" input name="slug" required placeholder="ana"; }
                 label { "Environment"
                     select name="environment" {
                         option value="homologacion" { "Homologación (testing)" }

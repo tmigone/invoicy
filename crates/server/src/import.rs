@@ -355,8 +355,8 @@ mod tests {
         std::fs::create_dir_all(home.join("cache")).unwrap();
         std::fs::write(home.join("cache/wsaa-homo-wsfe.json"), "{}").unwrap();
 
-        run(&conn, &data, "tomi", Some(&home), None).unwrap();
-        let profile = profiles::get(&conn, "tomi").unwrap().unwrap();
+        run(&conn, &data, "ana", Some(&home), None).unwrap();
+        let profile = profiles::get(&conn, "ana").unwrap().unwrap();
         let new_home = profile.home(&data);
         assert_eq!(
             std::fs::read_to_string(profiles::key_path(&new_home)).unwrap(),
