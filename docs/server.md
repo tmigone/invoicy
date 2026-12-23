@@ -105,7 +105,7 @@ Profiles whose `environment` is `produccion` issue real, fiscally valid invoices
 
 ## Dashboard
 
-- **Overview**: invoices issued, billed this year per currency, billing per month (last 12 months, per profile), each AFIP profile's billing over the last 12 months (what Monotributo's recategorization looks at), and what needs attention: pending or rejected invoices, certificates missing or expiring. Homologación invoices are left out of the numbers.
+- **Overview**: invoices issued, billed this year per currency, billing per month (last 12 months, per profile) and the latest invoices. Homologación invoices are left out of the numbers.
 - **Invoices**: history by profile and status, each with its PDF, record and AFIP's answer.
 - **Drafts**: edit the TOML (with the format's fields at hand), overrides, **Dry run**, **Preview PDF** and **Issue** (which asks for confirmation, more strongly in producción).
 - **Profiles**: create and edit profiles; for `afip_c`, generate a key and CSR, upload the certificate ARCA issues (checked against the key), and check the AFIP connection and last voucher.

@@ -1,10 +1,9 @@
-//! The overview: what was billed, and what needs attention.
+//! The overview: what was billed.
 
 use axum::extract::State;
 use chrono::{Datelike, FixedOffset, NaiveDate, Utc};
 use maud::{Html, html};
 
-use super::icons::icon;
 use super::layout;
 use crate::app::{AppState, PageResult};
 use crate::auth::User;
@@ -36,52 +35,20 @@ pub async fn page(_: User, State(state): State<AppState>) -> PageResult<Html> {
         html! {
             h1 { "Overview" }
             (tiles(&overview))
-            div.overview {
-                div {
-                    @if overview.monthly.is_empty() {
-                        div.card.pad { p.muted style="margin: 0" { "No invoices in the last 12 months yet." } }
-                    }
-                    @for monthly in &overview.monthly {
-                        (chart(monthly))
-                    }
-                    h2 { "Recent invoices" }
-                    @if recent.is_empty() {
-                        p.muted { "No invoices yet." }
-                    } @else {
-                        (recent_table(&recent))
-                        p { a href="/invoices" { "All invoices →" } }
-                    }
+            @if overview.monthly.is_empty() {
+                div.card.pad { p.muted style="margin: 0" { "No invoices in the last 12 months yet." } }
+            }
+            div.charts {
+                @for monthly in &overview.monthly {
+                    (chart(monthly))
                 }
-                aside {
-                    h2 { "Needs attention" }
-                    @if overview.attention.is_empty() {
-                        div.all-clear { (icon("check")) "All clear. Nothing pending, failed or expiring." }
-                    } @else {
-                        div.attention {
-                            @for item in &overview.attention {
-                                a href=(item.link) { (layout::callout("warn", html! { (item.text) })) }
-                            }
-                        }
-                    }
-                    @if !overview.windows.is_empty() {
-                        h2 { "Last 12 months" }
-                        div.card.pad style="padding-top: 4px; padding-bottom: 4px" {
-                            @for w in &overview.windows {
-                                div.kv {
-                                    div.row {
-                                        a href={ "/invoices?profile=" (w.profile) } { (w.profile) }
-                                        span.muted { (w.count) " invoices" }
-                                    }
-                                    span.amount { (invoices::money(w.total, "ARS")) }
-                                    span.muted { (w.name) }
-                                }
-                            }
-                        }
-                        p.muted style="font-size: 0.85rem" {
-                            "Billed in the last 12 months: the figure Monotributo's recategorization looks at."
-                        }
-                    }
-                }
+            }
+            h2 { "Recent invoices" }
+            @if recent.is_empty() {
+                p.muted { "No invoices yet." }
+            } @else {
+                (recent_table(&recent))
+                p { a href="/invoices" { "All invoices →" } }
             }
         },
     ))
@@ -113,7 +80,10 @@ fn tiles(o: &Overview) -> Html {
             div.card.stat {
                 div.label { "Invoices issued" }
                 div.value { (o.issued) }
-                div.hint { (o.issued_this_month) " this month" }
+                div.hint {
+                    (o.issued_this_month) " this month"
+                    @if o.test_invoices > 0 { " · " (o.test_invoices) " homologación not counted" }
+                }
             }
             @for (currency, total) in &o.year_totals {
                 div.card.stat title=(invoices::money(*total, currency)) {
@@ -122,22 +92,11 @@ fn tiles(o: &Overview) -> Html {
                     div.hint { (invoices::money(*total, currency)) }
                 }
             }
-            div.card.stat {
-                div.label { "Needs attention" }
-                div.value class=[(!o.attention.is_empty()).then_some("warn")] { (o.attention.len()) }
-                div.hint {
-                    @if o.test_invoices > 0 {
-                        (o.test_invoices) " homologación invoices not counted"
-                    } @else {
-                        "pending, failed or expiring"
-                    }
-                }
-            }
         }
     }
 }
 
-const W: f64 = 720.0;
+const W: f64 = 560.0;
 const H: f64 = 220.0;
 const LEFT: f64 = 48.0;
 const TOP: f64 = 10.0;

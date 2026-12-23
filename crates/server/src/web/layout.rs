@@ -200,32 +200,20 @@ form.login .brand { padding: 0 0 6px; }
 .stat .value { font-size: 1.9rem; font-weight: 600; letter-spacing: -0.02em; margin-top: 2px; }
 .stat .value small { font-size: 0.95rem; font-weight: 500; color: var(--muted); margin-right: 4px; }
 .stat .hint { color: var(--muted); font-size: 0.85rem; }
-.overview { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 28px; align-items: start; }
-.overview aside h2:first-child, .overview > div > h2:first-child { margin-top: 0; }
-.chart-card { padding: 16px 18px 10px; margin-bottom: 16px; }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 16px; }
+.chart-card { padding: 16px 18px 10px; }
 .chart-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-bottom: 6px; }
 .chart-head strong { font-weight: 600; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--text-2); font-size: 0.85rem; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 svg.chart { width: 100%; height: auto; display: block; overflow: visible; }
-svg.chart text { fill: var(--muted); font-size: 11px; font-family: inherit; }
+svg.chart text { fill: var(--muted); font-size: 12px; font-family: inherit; }
 svg.chart .gridline { stroke: var(--grid); stroke-width: 1; }
 svg.chart .bar { transition: opacity 0.1s; }
 svg.chart g.month:hover .bar { opacity: 0.8; }
 svg.chart .hit { fill: transparent; }
-.kv { display: grid; gap: 2px; padding: 12px 0; border-bottom: 1px solid var(--border); }
-.kv:last-child { border-bottom: none; }
-.kv .row { display: flex; justify-content: space-between; gap: 12px; }
-.kv .amount { font-weight: 600; font-size: 1.15rem; }
-.attention { display: grid; gap: 8px; }
-.attention a { color: inherit; }
-.all-clear { display: flex; align-items: center; gap: 8px; color: var(--text-2); }
-.all-clear .icon { color: var(--ok); }
 
-@media (max-width: 980px) {
-  .overview { grid-template-columns: minmax(0, 1fr); }
-}
 @media (max-width: 760px) {
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .sidebar { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center;

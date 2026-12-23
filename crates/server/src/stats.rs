@@ -12,13 +12,10 @@ use chrono::{Datelike, Months, NaiveDate};
 use rusqlite::Connection;
 
 use crate::invoices::{self, Filter, Invoice, Status};
-use crate::profiles::{self, Certificate, Format, Profile};
+use crate::profiles::{self, Format, Profile};
 
 /// Months shown in the billing chart.
 pub const MONTHS: usize = 12;
-
-/// Certificates expiring within this many days need attention.
-const CERTIFICATE_WARNING_DAYS: i64 = 45;
 
 /// One profile's billing per month, oldest month first.
 #[derive(Debug, Clone, PartialEq)]
@@ -39,23 +36,6 @@ pub struct Monthly {
     pub series: Vec<Series>,
 }
 
-/// An AFIP profile's billing over the last 12 months: what Monotributo's
-/// recategorization looks at.
-#[derive(Debug, Clone)]
-pub struct Window {
-    pub profile: String,
-    pub name: String,
-    pub total: f64,
-    pub count: usize,
-}
-
-/// Something to look at.
-#[derive(Debug, Clone)]
-pub struct Attention {
-    pub text: String,
-    pub link: String,
-}
-
 #[derive(Debug, Clone)]
 pub struct Overview {
     pub issued: usize,
@@ -64,8 +44,6 @@ pub struct Overview {
     /// Billed this calendar year, per currency.
     pub year_totals: BTreeMap<String, f64>,
     pub monthly: Vec<Monthly>,
-    pub windows: Vec<Window>,
-    pub attention: Vec<Attention>,
     /// Issued homologación invoices, left out of everything above.
     pub test_invoices: usize,
 }
@@ -108,7 +86,6 @@ pub fn overview(conn: &Connection, data_dir: &Path, today: NaiveDate) -> Result<
     let this_month = first_of_month(today);
     let first_month = this_month - Months::new(MONTHS as u32 - 1);
     let months: [NaiveDate; MONTHS] = std::array::from_fn(|n| first_month + Months::new(n as u32));
-    let window_start = today - Months::new(12);
 
     let mut year_totals = BTreeMap::new();
     let mut monthly: BTreeMap<String, BTreeMap<String, [f64; MONTHS]>> = BTreeMap::new();
@@ -153,96 +130,14 @@ pub fn overview(conn: &Connection, data_dir: &Path, today: NaiveDate) -> Result<
         })
         .collect();
 
-    let windows = counted
-        .iter()
-        .filter(|p| p.format == Format::AfipC)
-        .map(|p| {
-            let recent: Vec<&&Invoice> = real
-                .iter()
-                .filter(|i| i.profile == p.slug && date(i).is_some_and(|d| d > window_start))
-                .collect();
-            Window {
-                profile: p.slug.clone(),
-                name: p.display_name(data_dir),
-                total: recent.iter().filter_map(|i| i.total).sum(),
-                count: recent.len(),
-            }
-        })
-        .collect();
-
     Ok(Overview {
         issued: real.len(),
         issued_this_month,
         year: today.year(),
         year_totals,
         monthly,
-        windows,
-        attention: attention(&all, &profiles, data_dir, today),
         test_invoices: tests.len(),
     })
-}
-
-fn attention(
-    all: &[Invoice],
-    profiles: &[Profile],
-    data_dir: &Path,
-    today: NaiveDate,
-) -> Vec<Attention> {
-    let mut items = Vec::new();
-    for invoice in all.iter().filter(|i| i.status == Status::Pending) {
-        items.push(Attention {
-            text: format!(
-                "{}: an invoice was left pending. Check AFIP's last voucher before issuing again.",
-                invoice.profile
-            ),
-            link: format!("/invoices/{}", invoice.id),
-        });
-    }
-    let week_ago = (today - chrono::Days::new(7)).to_string();
-    for invoice in all
-        .iter()
-        .filter(|i| i.status == Status::Failed && i.created_at.as_str() >= week_ago.as_str())
-    {
-        items.push(Attention {
-            text: format!("{}: AFIP rejected an invoice this week.", invoice.profile),
-            link: format!("/invoices/{}", invoice.id),
-        });
-    }
-    for profile in profiles.iter().filter(|p| p.format == Format::AfipC) {
-        let link = format!("/profiles/{}", profile.slug);
-        let text = match profiles::certificate(&profile.home(data_dir)) {
-            Certificate::Ready(info) => match certificate_days_left(&info.not_after, today) {
-                Some(days) if days < 0 => {
-                    Some(format!("{}: the AFIP certificate expired.", profile.slug))
-                }
-                Some(days) if days <= CERTIFICATE_WARNING_DAYS => Some(format!(
-                    "{}: the AFIP certificate expires in {days} days.",
-                    profile.slug
-                )),
-                _ => None,
-            },
-            Certificate::NoKey | Certificate::Awaiting => Some(format!(
-                "{}: the AFIP certificate isn't set up yet.",
-                profile.slug
-            )),
-            Certificate::Mismatch => Some(format!(
-                "{}: the certificate doesn't match the key.",
-                profile.slug
-            )),
-        };
-        if let Some(text) = text {
-            items.push(Attention { text, link });
-        }
-    }
-    items
-}
-
-/// Days from `today` until a certificate's `not_after` (OpenSSL's format,
-/// e.g. `Jul  1 20:00:24 2028 GMT`).
-fn certificate_days_left(not_after: &str, today: NaiveDate) -> Option<i64> {
-    let normalized = not_after.split_whitespace().collect::<Vec<_>>().join(" ");
-    let date = chrono::NaiveDateTime::parse_from_str(&normalized, "%b %d %H:%M:%S %Y GMT").ok()?;
-    Some((date.date() - today).num_days())
 }
 
 /// A short amount: `950`, `12.9K`, `4.2M`.
@@ -329,7 +224,6 @@ mod tests {
         assert_eq!(usd.series[0].values[10], 10.0);
         // December 2025 is outside the chart's 12 months.
         assert_eq!(usd.series[0].values.iter().sum::<f64>(), 160.0);
-        assert!(o.attention.is_empty());
     }
 
     #[test]
@@ -340,15 +234,5 @@ mod tests {
         assert_eq!(compact(4_200_000.0), "4.2M");
         assert_eq!(compact(63_179_740.0), "63.2M");
         assert_eq!(compact(250_000_000.0), "250M");
-    }
-
-    #[test]
-    fn certificate_expiry_is_read_from_openssl_dates() {
-        let today = NaiveDate::from_ymd_opt(2028, 6, 1).unwrap();
-        assert_eq!(
-            certificate_days_left("Jul  1 20:00:24 2028 GMT", today),
-            Some(30)
-        );
-        assert_eq!(certificate_days_left("garbage", today), None);
     }
 }
