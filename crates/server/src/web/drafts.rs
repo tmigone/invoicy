@@ -2,10 +2,10 @@
 
 use afip::Environment;
 use axum::extract::{Path, Query, State};
-use axum::http::header;
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Redirect};
 use axum::routing::{get, post};
-use axum::{Form, Router};
+use axum::{Form, Json, Router};
 use maud::{Html, html};
 use serde::Deserialize;
 
@@ -186,6 +186,44 @@ fn find(state: &AppState, profile: &str, name: &str) -> Result<(Profile, Draft),
     Ok((profile, draft))
 }
 
+/// Preview PDF: fetch the preview and open it in a new tab, or show the
+/// error on this page like a dry run's (instead of an error page in the new
+/// tab). Without JavaScript the button posts to a new tab, which shows the
+/// draft page with the error.
+const PREVIEW_SCRIPT: &str = r#"
+document.getElementById("preview").addEventListener("click", async (event) => {
+  event.preventDefault();
+  const form = document.getElementById("run-form");
+  const body = new URLSearchParams(new FormData(form));
+  body.set("action", "preview");
+  // Opened now, while handling the click, so popup blockers allow it.
+  const tab = window.open("", "_blank");
+  const result = document.getElementById("run-result");
+  try {
+    // getAttribute: the form's "action" buttons shadow form.action.
+    const response = await fetch(form.getAttribute("action"), {
+      method: "POST", body, headers: { "X-Invoicy-Preview": "1" },
+    });
+    if (response.ok && response.headers.get("content-type") === "application/pdf") {
+      const url = URL.createObjectURL(await response.blob());
+      if (tab) { tab.location = url; } else { window.location = url; }
+      result.replaceChildren();
+      return;
+    }
+    const error = response.headers.get("content-type")?.includes("json")
+      ? (await response.json()).error : `Preview failed (${response.status}).`;
+    if (tab) tab.close();
+    const banner = document.getElementById("preview-error").content.cloneNode(true);
+    banner.querySelector(".message").textContent = error;
+    result.replaceChildren(banner);
+    result.scrollIntoView({ block: "nearest" });
+  } catch (e) {
+    if (tab) tab.close();
+    form.submit();
+  }
+});
+"#;
+
 /// The result of a dry run, shown on the draft's page.
 struct DryRun {
     ok: bool,
@@ -237,24 +275,30 @@ fn edit_page(
             @if production {
                 (callout("warn", html! { "This profile is in AFIP producción: issuing creates a real, fiscally valid invoice." }))
             }
-            @if let Some(dry_run) = dry_run {
-                @if dry_run.ok {
-                    (callout("notice", html! { strong { "Dry run passed. Nothing was issued." } "\n" (dry_run.lines.join("\n")) }))
-                } @else {
-                    (callout("error", html! { (dry_run.lines.join("\n")) }))
+            div #run-result {
+                @if let Some(dry_run) = dry_run {
+                    @if dry_run.ok {
+                        (callout("notice", html! { strong { "Dry run passed. Nothing was issued." } "\n" (dry_run.lines.join("\n")) }))
+                    } @else {
+                        (callout("error", html! { (dry_run.lines.join("\n")) }))
+                    }
                 }
             }
-            form.stack method="post" action={ (path) "/run" } {
+            // Filled in by the preview script with an error.
+            template #preview-error { (callout("error", html! { span.message {} })) }
+            form.stack #run-form method="post" action={ (path) "/run" } {
                 label { span { "Overrides, one " code { "KEY=VALUE" } " per line (as " code { "invoicy generate --set" } ")" }
                     textarea name="set" spellcheck="false" style="min-height: 90px"
                         placeholder="comprobante.periodo_desde=01/12/2026" { (set) }
                 }
                 div.actions {
                     button name="action" value="dry_run" { (icon("play")) "Dry run" }
-                    button name="action" value="preview" formtarget="_blank" { (icon("eye")) "Preview PDF" }
+                    button #preview name="action" value="preview" formtarget="_blank" { (icon("eye")) "Preview PDF" }
                     button.primary name="action" value="issue" onclick={ "return confirm('" (confirm) "')" } { (icon("send")) "Issue" }
                 }
             }
+
+            script { (Html::from_already_escaped(PREVIEW_SCRIPT.to_string())) }
 
             h2 { "Draft" }
             div.editor {
@@ -344,6 +388,7 @@ async fn run(
     _: User,
     State(state): State<AppState>,
     Path((profile, name)): Path<(String, String)>,
+    headers: HeaderMap,
     Form(form): Form<RunForm>,
 ) -> PageResult {
     let (profile, draft) = find(&state, &profile, &name)?;
@@ -389,7 +434,28 @@ async fn run(
                 checked.pdf,
             )
                 .into_response()),
-            Err(e) => Err(AppError::bad_request(e.to_string())),
+            // The preview script shows this on the draft page.
+            Err(e) if headers.contains_key("x-invoicy-preview") => Ok((
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(serde_json::json!({ "error": e.to_string() })),
+            )
+                .into_response()),
+            // Without JavaScript: the draft page, with the error.
+            Err(e) => {
+                let dry_run = DryRun {
+                    ok: false,
+                    lines: vec![e.to_string()],
+                };
+                Ok(edit_page(
+                    &state,
+                    &profile,
+                    &draft,
+                    &Flash::default(),
+                    &form.set,
+                    Some(dry_run),
+                )
+                .into_response())
+            }
         },
         "issue" => match issue::issue(&state, &actor, request).await {
             Ok(issued) => {
