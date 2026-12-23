@@ -12,7 +12,8 @@ A CLI tool for generating PDF invoices from TOML configuration files using Typst
 - Each invoice is written as a PDF plus a TOML record with every field, including the ones filled in automatically
 - Override config values via CLI (`--set key=value`)
 - Customizable templates via Typst
-- Single binary: templates and assets are built in; fonts come from the system (see [Fonts](#fonts))
+- Single binary: templates, assets and a Helvetica-compatible fallback font are built in (see [Fonts](#fonts))
+- Optional server, [`invoicy-server`](docs/server.md): keeps profiles, drafts and issued invoices in one place, with a web dashboard and an HTTP API for AI agents
 
 ## Installation
 
@@ -166,6 +167,101 @@ Issuing `afip_c` invoices needs a one-time setup: a Web Services punto de venta 
 
 In short, all AFIP commands (and `generate` for `afip_c`) use a home directory (`--home`, else `$AFIP_HOME`, else `~/invoicy`) that holds `emisor.toml`, the certificate and the login cache. **The home decides the environment** (homologación or producción): keep one per environment.
 
+## Server
+
+`invoicy-server` is an optional companion to the CLI. It keeps your profiles (issuers), their AFIP certificates, reusable drafts and every issued invoice in one place, issues invoices with the same code as the CLI, and offers:
+
+- a web dashboard: overview, invoice history with PDFs, a draft editor with dry run / preview / issue, profile and certificate setup, API tokens and an activity log;
+- an HTTP API, so an AI agent (or a script) can issue invoices without holding certificates, configuration or output files.
+
+The CLI keeps working on its own; it knows nothing about the server. The full reference (concepts, API, statuses) is in [docs/server.md](docs/server.md).
+
+### Run it with Docker
+
+Build the image (or use `ghcr.io/tmigone/invoicy-server`, published on every `v*` tag):
+
+```bash
+docker build -t invoicy-server .
+```
+
+Run it with a volume for its data (database, AFIP homes) and the dashboard login:
+
+```bash
+docker run -d --name invoicy --restart unless-stopped -p 8080:8080 \
+  -v invoicy-data:/data \
+  -e INVOICY_USER=admin -e INVOICY_PASSWORD=change-me \
+  invoicy-server
+```
+
+Open http://localhost:8080 and log in. With Compose:
+
+```yaml
+services:
+  invoicy:
+    image: invoicy-server  # or ghcr.io/tmigone/invoicy-server:latest, or build: .
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    volumes: ["invoicy-data:/data"]
+    environment:
+      INVOICY_USER: admin
+      INVOICY_PASSWORD: ${INVOICY_PASSWORD}
+      # INVOICY_SECURE_COOKIE: "true"  # when served over HTTPS
+volumes:
+  invoicy-data:
+```
+
+| Variable | Default | |
+|---|---|---|
+| `INVOICY_USER`, `INVOICY_PASSWORD` | (required) | Dashboard login |
+| `INVOICY_DATA` | `/data` in the image | Database and AFIP homes; back it up, it is the whole state |
+| `INVOICY_LISTEN` | `0.0.0.0:8080` | Address to listen on |
+| `INVOICY_SECURE_COOKIE` | `false` | Set to `true` when the dashboard is served over HTTPS |
+
+The server holds your AFIP private keys: keep it on a private network (e.g. behind Tailscale) rather than exposed to the internet.
+
+### Move from the CLI
+
+`invoicy-server import` copies what the CLI uses into the server: an AFIP home (`emisor.toml`, key, certificate, login cache), the invoices in an output directory (each `invoice-*.toml` with its PDF), and drafts. Run it from the folder that holds your `home/`, `output/` and drafts, with that folder mounted read-only into the container. It can run before starting the server or while it runs, and running it again only adds what's missing.
+
+```bash
+# A helper: the server image with the current folder at /import
+invoicy_import() { docker run --rm -v invoicy-data:/data -v "$PWD:/import:ro" invoicy-server import "$@"; }
+```
+
+1. **AFIP issuers**: one profile per home, with its invoice history. A profile is one CUIT in one environment, so homologación gets its own.
+
+   ```bash
+   invoicy_import --profile ana          --home /import/home/ana          --history /import/output/ana
+   invoicy_import --profile homologacion --home /import/home/homologacion --history /import/output/homologacion
+   ```
+
+2. **Generic issuers**: without `--home`, the profile's company is taken from its most recent invoice.
+
+   ```bash
+   invoicy_import --profile acme-llc --history /import/output/acme-llc
+   ```
+
+3. **Drafts**: each file becomes a draft of the profile, named after the file (`acme-monthly.toml` → `acme-monthly`). `home`, `output` and, for generic profiles, `[company]` are dropped: the profile provides them.
+
+   ```bash
+   invoicy_import --profile ana      --draft /import/drafts/acme-monthly.toml --draft /import/drafts/other.toml
+   invoicy_import --profile acme-llc --draft /import/drafts/globex.toml
+   ```
+
+The container runs as uid 1000, so the mounted files (the private keys in particular) must be readable by it.
+
+Then, in the dashboard:
+
+1. **Profiles**: open each AFIP profile and click **Check AFIP connection**; it should report the last voucher number.
+2. **Drafts**: open a draft, add the month's overrides (e.g. `comprobante.periodo_desde=01/12/2026`) and use **Dry run** or **Preview PDF** before **Issue**. Homologación profiles are the place to try it: their invoices aren't fiscally valid.
+3. **API tokens**: create a token for your AI agent.
+
+Once the server issues with a certificate, avoid issuing with the same certificate from the CLI: AFIP allows one valid login ticket per certificate, so the two would lock each other out for up to 12 hours.
+
+### Use it from an AI agent
+
+Give the agent the server's URL and its token, and point it at the API section of [docs/server.md](docs/server.md#for-an-ai-agent): list profiles and drafts, dry-run, show the summary, issue with an `Idempotency-Key`, fetch the PDF. [`skills/invoicy-server`](skills/invoicy-server/SKILL.md) is a ready-made Claude skill for that flow.
+
 ## Custom templates
 
 `-t my-template.typ` replaces the format's built-in template (see `crates/renderer/templates/`). The invoice reaches the template as the `invoice-data` variable, loaded from JSON before your template runs:
@@ -178,4 +274,4 @@ Files available to `image()`: `arca.jpeg` (the ARCA logo) and, for an authorized
 
 ## Fonts
 
-Fonts are not built in: invoicy loads the fonts installed on the system. The built-in templates use `Helvetica Neue` (`afip_c`) and `Helvetica` (`generic`), which ship with macOS. On Linux or Windows, Typst falls back to another installed font, so the PDF looks different.
+invoicy loads the fonts installed on the system. The built-in templates use `Helvetica Neue` (`afip_c`) and `Helvetica` (`generic`), which ship with macOS. Where they aren't installed (Linux, Windows, containers), invoicy uses its built-in TeX Gyre Heros, a metric-compatible Helvetica clone, so the PDF looks the same. Custom templates can use any installed font, or `TeX Gyre Heros` anywhere.

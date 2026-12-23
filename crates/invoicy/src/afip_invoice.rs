@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use afip::{DocTipo, FacturaC};
+use afip::{Client, DocTipo, FacturaC};
 use chrono::{Datelike, Days, FixedOffset, NaiveDate, Utc};
 use schema::AfipCInvoice;
 use schema::afip_c::{Cae, Receptor};
@@ -20,40 +20,47 @@ type BoxError = Box<dyn std::error::Error>;
 /// `fecha_emision` when the draft doesn't set it.
 const DIAS_VENCIMIENTO: u64 = 15;
 
-/// Authorize `inv` against WSFE, filling in every automatic field.
-pub fn authorize(
-    profile: &EmisorProfile,
-    home: &Path,
-    inv: &mut AfipCInvoice,
-) -> Result<(), BoxError> {
-    let factura = prepare(profile, inv)?;
-
-    let client = profile.client(home)?;
-    println!("Solicitando CAE a WSFE (total ${:.2})…", inv.totales.total);
-    let res = client.create_factura_c(&factura)?;
-
-    inv.comprobante.punto_de_venta = format!("{:05}", res.punto_venta);
-    inv.comprobante.numero = format!("{:08}", res.numero);
-    inv.comprobante.fecha_emision = yyyymmdd_to_ddmmyyyy(res.fecha);
-    inv.cae = Cae {
-        numero: res.cae,
-        vencimiento: yyyymmdd_str_to_ddmmyyyy(&res.cae_vencimiento),
-    };
-    // Now that AFIP assigned número, fecha and CAE, the QR can be built.
-    inv.compute();
-    if inv.qr.is_empty() {
-        // Don't fail: the CAE is issued and the invoice must still be written.
-        eprintln!("⚠ no se pudo generar el código QR con los datos devueltos por AFIP");
-    }
-
-    println!(
-        "✔ CAE {} (vto {}) — comprobante {}-{}",
-        inv.cae.numero, inv.cae.vencimiento, inv.comprobante.punto_de_venta, inv.comprobante.numero
-    );
-    Ok(())
+/// A ready WSFE request for one invoice: the draft is filled in and
+/// validated, and the client is set up. [`Request::send`] asks AFIP for the
+/// CAE, which issues the comprobante.
+pub struct Request {
+    client: Client,
+    factura: FacturaC,
 }
 
-/// Everything [`authorize`] does short of requesting the CAE: fill in and
+impl Request {
+    /// Fill in and validate `inv` (emisor, punto de venta, dates, computed
+    /// fields) and build its WSFE request. Nothing is sent yet.
+    pub fn new(
+        profile: &EmisorProfile,
+        home: &Path,
+        inv: &mut AfipCInvoice,
+    ) -> Result<Self, BoxError> {
+        let factura = prepare(profile, inv)?;
+        let client = profile.client(home)?;
+        Ok(Self { client, factura })
+    }
+
+    /// Authorize the invoice against WSFE and fill in what AFIP assigns:
+    /// número, fecha, CAE and the QR. If the QR can't be built from AFIP's
+    /// answer, `inv.qr` stays empty: the CAE is issued, so this isn't an error.
+    pub fn send(self, inv: &mut AfipCInvoice) -> Result<(), BoxError> {
+        let res = self.client.create_factura_c(&self.factura)?;
+
+        inv.comprobante.punto_de_venta = format!("{:05}", res.punto_venta);
+        inv.comprobante.numero = format!("{:08}", res.numero);
+        inv.comprobante.fecha_emision = yyyymmdd_to_ddmmyyyy(res.fecha);
+        inv.cae = Cae {
+            numero: res.cae,
+            vencimiento: yyyymmdd_str_to_ddmmyyyy(&res.cae_vencimiento),
+        };
+        // Now that AFIP assigned número, fecha and CAE, the QR can be built.
+        inv.compute();
+        Ok(())
+    }
+}
+
+/// Everything issuing does short of requesting the CAE: fill in and
 /// validate the invoice, then log in to AFIP (proving the certificate works
 /// and is authorized for WSFE) and read the last voucher number. Nothing is
 /// issued. Sets `comprobante.numero` to the number the invoice would get.

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use afip::{Client, Environment, VoucherType};
 
-use crate::emisor::EmisorProfile;
+use invoicy::emisor::EmisorProfile;
 
 type BoxError = Box<dyn std::error::Error>;
 type R = Result<(), BoxError>;

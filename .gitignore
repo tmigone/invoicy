@@ -9,3 +9,6 @@ home/
 
 # Default `invoicy generate` output directory
 /output
+
+# invoicy-server data directory (database, AFIP homes)
+/data

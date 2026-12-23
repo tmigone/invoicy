@@ -13,12 +13,28 @@ static LIBRARY: LazyLock<LazyHash<Library>> = LazyLock::new(|| LazyHash::new(Lib
 // Embedded assets
 static ARCA_JPEG: &[u8] = include_bytes!("../assets/arca.jpeg");
 
+/// TeX Gyre Heros, a metric-compatible Helvetica clone (GUST Font License,
+/// see `assets/fonts/GUST-FONT-LICENSE.txt`). The built-in templates ask for
+/// Helvetica / Helvetica Neue, which only macOS ships; elsewhere these stand in
+/// for them, so a PDF looks the same wherever it's made.
+static FALLBACK_FONTS: &[&[u8]] = &[
+    include_bytes!("../assets/fonts/texgyreheros-regular.otf"),
+    include_bytes!("../assets/fonts/texgyreheros-bold.otf"),
+];
+/// The families [`FALLBACK_FONTS`] stand in for when they aren't installed.
+const FALLBACK_FAMILIES: &[&str] = &["Helvetica", "Helvetica Neue"];
+
+/// The fonts, loaded once: scanning the system font directories for every
+/// render would dominate the time a render takes.
+static FONTS: LazyLock<(LazyHash<FontBook>, Vec<Font>)> = LazyLock::new(|| {
+    let (book, fonts) = load_fonts();
+    (LazyHash::new(book), fonts)
+});
+
 pub struct InvoiceWorld {
     source: Source,
     /// Generated files the template can read (invoice data, QR, …).
     files: Vec<(&'static str, Bytes)>,
-    book: LazyHash<FontBook>,
-    fonts: Vec<Font>,
     now: OnceLock<Option<Datetime>>,
 }
 
@@ -29,16 +45,12 @@ impl InvoiceWorld {
             source_text.to_string(),
         );
 
-        let (book, fonts) = load_fonts();
-
         Self {
             source,
             files: files
                 .into_iter()
                 .map(|(name, bytes)| (name, Bytes::new(bytes)))
                 .collect(),
-            book: LazyHash::new(book),
-            fonts,
             now: OnceLock::new(),
         }
     }
@@ -50,7 +62,7 @@ impl World for InvoiceWorld {
     }
 
     fn book(&self) -> &LazyHash<FontBook> {
-        &self.book
+        &FONTS.0
     }
 
     fn main(&self) -> FileId {
@@ -82,7 +94,7 @@ impl World for InvoiceWorld {
     }
 
     fn font(&self, index: usize) -> Option<Font> {
-        self.fonts.get(index).cloned()
+        FONTS.1.get(index).cloned()
     }
 
     fn today(&self, _offset: Option<i64>) -> Option<Datetime> {
@@ -120,11 +132,30 @@ fn load_fonts() -> (FontBook, Vec<Font>) {
         }
     }
 
-    if fonts.is_empty() {
-        eprintln!("Warning: No system fonts found. PDF may not render text correctly.");
-    }
-
+    add_fallback_fonts(&mut book, &mut fonts);
     (book, fonts)
+}
+
+/// Register [`FALLBACK_FONTS`] under each of [`FALLBACK_FAMILIES`] that no
+/// installed font provides, and under their own name.
+fn add_fallback_fonts(book: &mut FontBook, fonts: &mut Vec<Font>) {
+    let missing: Vec<&str> = FALLBACK_FAMILIES
+        .iter()
+        .copied()
+        .filter(|family| !book.contains_family(&family.to_lowercase()))
+        .collect();
+    for data in FALLBACK_FONTS {
+        for font in Font::iter(Bytes::new(*data)) {
+            for family in &missing {
+                let mut info = font.info().clone();
+                info.family = family.to_string();
+                book.push(info);
+                fonts.push(font.clone());
+            }
+            book.push(font.info().clone());
+            fonts.push(font);
+        }
+    }
 }
 
 fn get_system_font_dirs() -> Vec<std::path::PathBuf> {
@@ -198,4 +229,38 @@ pub fn compile_to_pdf(
     })?;
 
     Ok(pdf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use typst::text::{FontStyle, FontVariant, FontWeight};
+
+    #[test]
+    fn fallback_fonts_stand_in_for_missing_helvetica() {
+        let (mut book, mut fonts) = (FontBook::new(), Vec::new());
+        add_fallback_fonts(&mut book, &mut fonts);
+        for family in FALLBACK_FAMILIES {
+            for weight in [FontWeight::REGULAR, FontWeight::BOLD] {
+                let variant = FontVariant::new(FontStyle::Normal, weight, Default::default());
+                let index = book.select(&family.to_lowercase(), variant).expect(family);
+                assert_eq!(fonts[index].info().variant.weight, weight, "{family}");
+            }
+        }
+        assert!(book.contains_family("tex gyre heros"));
+    }
+
+    #[test]
+    fn installed_helvetica_wins_over_the_fallback() {
+        let (mut book, mut fonts) = (FontBook::new(), Vec::new());
+        let installed = Font::iter(Bytes::new(FALLBACK_FONTS[0])).next().unwrap();
+        let mut info = installed.info().clone();
+        info.family = "Helvetica".into();
+        book.push(info);
+        fonts.push(installed);
+
+        add_fallback_fonts(&mut book, &mut fonts);
+        assert_eq!(book.select_family("helvetica").count(), 1);
+        assert_eq!(book.select_family("helvetica neue").count(), 2);
+    }
 }

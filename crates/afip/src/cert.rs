@@ -4,14 +4,14 @@
 //! services: you generate a private key and a Certificate Signing Request
 //! locally, upload the CSR to the ARCA portal ("Administración de Certificados
 //! Digitales"), and download the signed X.509 certificate. This module
-//! produces the key + CSR pair.
+//! produces the key + CSR pair, and reads the certificate ARCA issues.
 
 use openssl::hash::MessageDigest;
 use openssl::pkey::{PKey, Private};
 use openssl::rsa::Rsa;
-use openssl::x509::{X509NameBuilder, X509ReqBuilder};
+use openssl::x509::{X509, X509NameBuilder, X509ReqBuilder};
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 
 /// A freshly generated private key and matching CSR, both PEM-encoded.
 pub struct KeyAndCsr {
@@ -52,6 +52,38 @@ pub fn generate_key_and_csr(cuit: u64, razon_social: &str, alias: &str) -> Resul
     })
 }
 
+/// What a PEM certificate says about itself.
+#[derive(Debug, Clone)]
+pub struct CertificateInfo {
+    /// The subject's common name: the alias the CSR was made with.
+    pub alias: String,
+    /// When the certificate stops working, e.g. `Mar 30 12:00:00 2028 GMT`.
+    pub not_after: String,
+}
+
+/// Parse a PEM certificate, e.g. to check one before saving it.
+pub fn certificate_info(pem: &[u8]) -> Result<CertificateInfo> {
+    let cert = X509::from_pem(pem)
+        .map_err(|_| Error::Config("not a PEM certificate (-----BEGIN CERTIFICATE-----)".into()))?;
+    let alias = cert
+        .subject_name()
+        .entries_by_nid(openssl::nid::Nid::COMMONNAME)
+        .next()
+        .and_then(|e| e.data().to_string().ok())
+        .unwrap_or_default();
+    Ok(CertificateInfo {
+        alias,
+        not_after: cert.not_after().to_string(),
+    })
+}
+
+/// Whether `cert_pem` was issued for the private key `key_pem`.
+pub fn certificate_matches_key(cert_pem: &[u8], key_pem: &[u8]) -> Result<bool> {
+    let cert = X509::from_pem(cert_pem)?;
+    let key = PKey::private_key_from_pem(key_pem)?;
+    Ok(cert.public_key()?.public_eq(&key))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -75,5 +107,41 @@ mod tests {
         assert_eq!(entry(Nid::ORGANIZATIONNAME), "Mi Nombre");
         assert_eq!(entry(Nid::SERIALNUMBER), "CUIT 20111111112");
         assert!(req.verify(&req.public_key().unwrap()).unwrap());
+    }
+
+    fn self_signed(key_pem: &str) -> String {
+        use openssl::asn1::Asn1Time;
+        let pkey = PKey::private_key_from_pem(key_pem.as_bytes()).unwrap();
+        let mut name = X509NameBuilder::new().unwrap();
+        name.append_entry_by_text("CN", "invoicy-server").unwrap();
+        let name = name.build();
+        let mut cert = openssl::x509::X509Builder::new().unwrap();
+        cert.set_subject_name(&name).unwrap();
+        cert.set_issuer_name(&name).unwrap();
+        cert.set_pubkey(&pkey).unwrap();
+        cert.set_not_before(&Asn1Time::days_from_now(0).unwrap())
+            .unwrap();
+        cert.set_not_after(&Asn1Time::days_from_now(730).unwrap())
+            .unwrap();
+        cert.sign(&pkey, MessageDigest::sha256()).unwrap();
+        String::from_utf8(cert.build().to_pem().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn certificate_info_and_key_match() {
+        let out = generate_key_and_csr(20111111112, "Mi Nombre", "invoicy-server").unwrap();
+        let cert = self_signed(&out.private_key_pem);
+        let info = certificate_info(cert.as_bytes()).unwrap();
+        assert_eq!(info.alias, "invoicy-server");
+        assert!(info.not_after.ends_with("GMT"), "{}", info.not_after);
+
+        let key = out.private_key_pem.as_bytes();
+        assert!(certificate_matches_key(cert.as_bytes(), key).unwrap());
+        let other = generate_key_and_csr(20111111112, "Mi Nombre", "x").unwrap();
+        assert!(
+            !certificate_matches_key(cert.as_bytes(), other.private_key_pem.as_bytes()).unwrap()
+        );
+
+        assert!(certificate_info(b"not a cert").is_err());
     }
 }

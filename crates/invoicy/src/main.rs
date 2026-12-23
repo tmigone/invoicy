@@ -4,10 +4,7 @@ use clap::{Parser, Subcommand};
 
 use commands::afip;
 
-mod afip_invoice;
 mod commands;
-mod emisor;
-mod overrides;
 
 /// Generate PDF invoices from TOML config, and issue Argentine electronic
 /// invoices (Factura C) against ARCA/AFIP.
