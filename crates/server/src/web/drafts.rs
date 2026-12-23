@@ -103,26 +103,38 @@ async fn new_page(
                 }
                 noscript { button { "Change profile" } }
             }
-            form.stack method="post" action="/drafts/new" {
-                input type="hidden" name="profile" value=(chosen.slug);
-                label { "Name" input name="name" required placeholder="acme-monthly"; }
-                label { "Draft (TOML)"
-                    textarea name="toml" spellcheck="false" { (drafts::template(chosen.format)) }
+            div.editor {
+                form.stack method="post" action="/drafts/new" {
+                    input type="hidden" name="profile" value=(chosen.slug);
+                    label { "Name" input name="name" required placeholder="acme-monthly"; }
+                    label { "Draft (TOML)"
+                        textarea name="toml" spellcheck="false" { (drafts::template(chosen.format)) }
+                    }
+                    div { button.primary { "Create draft" } }
                 }
-                (issuer_note(chosen.format))
-                div { button.primary { "Create draft" } }
+                (fields_panel(chosen.format))
             }
         },
     ))
 }
 
-fn issuer_note(format: Format) -> Html {
+/// The format's fields, beside the draft editor.
+fn fields_panel(format: Format) -> Html {
+    let doc = invoicy::schema_doc::format(format.as_str()).unwrap_or_default();
+    // Skip the "Format: <name>" heading: the panel has its own.
+    let fields = doc
+        .split_once("\n\n")
+        .map_or(doc.as_str(), |(_, rest)| rest);
+    // A generic profile provides [company]: it isn't written in drafts.
+    let fields: String = fields
+        .lines()
+        .filter(|line| !(format == Format::Generic && line.trim_start().starts_with("company.")))
+        .map(|line| format!("{line}\n"))
+        .collect();
     html! {
-        p.muted {
-            @match format {
-                Format::AfipC => "The issuer ([emisor]), número, fecha and CAE are filled in when issuing.",
-                Format::Generic => "The issuer ([company]) comes from the profile.",
-            }
+        aside.fields-panel {
+            div.fields-title { "Fields of " code { (format.as_str()) } }
+            pre { (fields) }
         }
     }
 }
@@ -209,13 +221,11 @@ fn edit_page(
         && profile
             .emisor(&state.config.data_dir)
             .is_ok_and(|e| e.environment == Environment::Produccion);
-    let incomplete = drafts::completeness(profile, &draft.toml);
     let confirm = if production {
         "Issue a REAL invoice in AFIP producción? This cannot be undone."
     } else {
         "Issue this invoice?"
     };
-    let schema = invoicy::schema_doc::format(profile.format.as_str()).unwrap_or_default();
     layout::page(
         &draft.name,
         "/drafts",
@@ -247,20 +257,15 @@ fn edit_page(
             }
 
             h2 { "Draft" }
-            @if let Some(why) = incomplete {
-                (callout("warn", html! { "Not a complete invoice yet; the overrides must fill in the rest when issuing:\n" (why) }))
-            }
-            form.stack method="post" action=(path) {
-                textarea name="toml" spellcheck="false" { (draft.toml) }
-                (issuer_note(profile.format))
-                div.actions {
-                    button.primary { "Save" }
-                    span.muted { "Updated " (db::display_time(&draft.updated_at)) }
+            div.editor {
+                form.stack method="post" action=(path) {
+                    textarea name="toml" spellcheck="false" { (draft.toml) }
+                    div.actions {
+                        button.primary { "Save" }
+                        span.muted { "Updated " (db::display_time(&draft.updated_at)) }
+                    }
                 }
-            }
-            details {
-                summary { "Fields of " (profile.format.as_str()) }
-                pre { (schema) }
+                (fields_panel(profile.format))
             }
             form method="post" action={ (path) "/delete" } onsubmit="return confirm('Delete this draft?')" {
                 button.danger { "Delete draft" }

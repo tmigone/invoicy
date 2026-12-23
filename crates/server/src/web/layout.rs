@@ -180,6 +180,12 @@ button .icon, .button .icon { width: 16px; height: 16px; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 18px; }
 .toolbar label { flex: 1 1 150px; max-width: 220px; }
 .toolbar .spacer { flex: 1; }
+.editor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 440px); gap: 20px; align-items: start; }
+.editor form.stack { max-width: none; }
+.fields-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: var(--shadow); overflow: hidden; position: sticky; top: 16px; }
+.fields-title { padding: 10px 14px; border-bottom: 1px solid var(--border); font-weight: 500; color: var(--text-2); }
+.fields-panel pre { margin: 0; border-radius: 0; background: none; max-height: 70vh; overflow: auto; font-size: 0.78rem; }
 dl.fields { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 0; }
 dl.fields dt { color: var(--muted); }
 dl.fields dd { margin: 0; overflow-wrap: anywhere; }
@@ -214,6 +220,10 @@ svg.chart .bar { transition: opacity 0.1s; }
 svg.chart g.month:hover .bar { opacity: 0.8; }
 svg.chart .hit { fill: transparent; }
 
+@media (max-width: 1100px) {
+  .editor { grid-template-columns: minmax(0, 1fr); }
+  .fields-panel { position: static; }
+}
 @media (max-width: 760px) {
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .sidebar { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center;
